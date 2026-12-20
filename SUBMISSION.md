@@ -14,12 +14,12 @@ Design and data flow: [ARCHITECTURE.md](ARCHITECTURE.md). AWS deployment: [AWS.m
 | Peak concurrency, attempts, reconciliation | Done | `evidence/run-report.json` (`python report.py --check`) |
 | Visibility for a three-minute job | Implemented | `cloud.heartbeat`, `test_cloud.py::test_visibility_heartbeat` |
 | Polling with backoff, resume after refresh, owner-only download | Done | `demos/01-polling.webm` |
-| C01–C14 | 14/14 pass on the labelled local fallback | `evidence/acceptance.json` (`acceptance.py`) |
+| C01–C14 | 14/14 pass on the labelled local fallback, including with the open-source local LLM | `evidence/acceptance.json`, `evidence/acceptance-local-llm.json` (`acceptance.py`) |
 | Prompt comparison C02, C04, C10, C11 | Done: v1 3/4, v2 4/4 (C11 refusal fixed) | `evidence/baseline.jsonl`, `evidence/prompt-comparison.json` |
 | Human review: one accepted, one rejected, edit re-validated | Done | `audit` in `evidence/acceptance.json`, `demos/02-review.webm` |
 | Correlated trace, stage times, tokens, cost | Done; Bedrock stages show errors | `evidence/ec2-chat.json`, `evidence/ec2-worker.json` |
 | Timeout and recovery | Done (simulated) | `evidence/timeout-demo.json` (`timeout_demo.py`), C12/C13 |
-| Bedrock Converse + embedding answers | **Blocked** | Nova Micro and Titan V2 return `ValidationException` (HTTP 400). Owner: DevOps |
+| Bedrock Converse + embedding answers | **Blocked** | Nova Micro and Titan V2 return 400 "Operation not allowed". Root cause: the account's on-demand requests-per-minute and tokens-per-minute quotas for both models are 0 (AWS default for Nova Micro: 200 requests/min, 200,000 tokens/min). Owner: DevOps |
 | Cleanup evidence | Due after Friday's panel | Checklist below |
 
 ### A1 / A2 checker output
@@ -86,9 +86,20 @@ To smoke-test a revision manually, open the tunnel (`bash open-host.sh`) and che
 
 **Rollback point.** On the host, `/opt/forecast-backup-5QujFo` holds the API, model adapter, UI and environment from before the chat revision. Restore all four together and restart `forecast-api`. The deployed revision for the acceptance run is archive digest `39a9b64b513ef88df9123b802690a4a7603d0990805166c9009c291cd03b0eee`.
 
+## Models in use while Bedrock is blocked
+
+| Order | Chat | Embeddings |
+| --- | --- | --- |
+| 1 | Amazon Nova Micro (Bedrock Converse) | Titan Text Embeddings V2 (Bedrock) |
+| 2, on SDK error | Qwen2.5-1.5B-Instruct, local, Apache-2.0, via llama.cpp | bge-small-en-v1.5, local, MIT, via llama.cpp |
+| 3, last resort | SmolLM2-135M intent pick plus templated reply | Potion 2M |
+
+The local LLM gets the v2 system prompt plus a short small-model addendum, labelled `v2-local` in every reply. Its output is limited by a JSON schema to `answer` plus citations drawn from the retrieved IDs. Code then checks it the same way as Nova's: citations must be current and retrieved, required IDs must be present, and the revenue and write guards apply. One extra check applies to the local model: every number in its answer must appear in the status tool output, the rules or the question, and status answers must include the real success count. If any check fails, the guided reply is used and the trace records `local_rejected`. In the C01–C14 run, Qwen answered C02, C11 and C13. Its answers to C01 (missing counts), C03 (irrelevant citations) and C04 (contradicted P03, missing P04) were rejected. `LOCAL_CHAT_MODEL` selects a different GGUF file, for example a 3–4B model, on a bigger host. The models need about 2 GB of RAM, which is more than the t3.micro host has.
+
 ## Known limitations
 
-- **No Bedrock answers yet.** Converse and embedding calls return `ValidationException`. Every chat outcome came from the labelled CPU fallback (Potion 2M retrieval, SmolLM2 intent selection with templated replies). That fallback is not free-form chat and does not meet the Bedrock evidence requirement. Token cost uses mock usage and approved Sydney rates.
+- **No Bedrock answers yet.** The account's Bedrock quotas are 0, so every chat outcome came from labelled local models (see above). These are not Bedrock evidence, and local tokens are recorded but not priced. Token cost uses mock usage and approved Sydney rates.
+- **The local 1.5B model can be fluent and wrong.** In one run it said failures "can be retried indefinitely". The required-citation check caught it, but checks prove that citations are present and current, not that the answer is semantically correct.
 - **A2 ran with a Mac worker** against live S3 and SQS (the data stack), not on EC2. The brief allows a local fault harness.
 - **SQLite on one EBS volume.** A reboot keeps the data, but replacing the instance loses it. One worker replica. The eight-slot cap only holds within one process (see ARCHITECTURE.md for scaling).
 - **Shared instance role** for the API and worker.

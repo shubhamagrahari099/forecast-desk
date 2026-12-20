@@ -108,8 +108,9 @@ def test_independent_fallbacks(aws,monkeypatch,chat_down,embed_down):
     def offline(**kw):
         calls.extend(kw)
         if "texts" in kw:
-            return [[0,1] for _ in kw["texts"]]
-        return "method"
+            return dict(value=[[0,1] for _ in kw["texts"]],model="Potion 2M")
+        return dict(value="method",model="SmolLM2-135M-Instruct")
+    monkeypatch.setattr(ai,"local_llm",lambda:False)
     monkeypatch.setattr(ai,"client",lambda _:Fake())
     monkeypatch.setattr(ai,"local",offline)
     result=aws.post(path,json={"question":"What forecast method was used?"}).json()
@@ -195,3 +196,37 @@ def test_visibility_heartbeat(aws,monkeypatch):
     calls.clear()
     cloud.heartbeat(sqs,url,[(handle,fast)],every=.3)
     assert not calls
+
+
+@pytest.mark.parametrize("reply,expected",[
+    (dict(answer="It averages the latest seven days (P01).",citations=["P01"]),"Qwen2.5-1.5B-Instruct (local)"),
+    (dict(answer="Use a 14-day window.",citations=["P09"]),ai.GUIDED),   # retired, never retrieved
+    (dict(answer="It uses an average.",citations=[]),ai.GUIDED),         # required P01 missing
+])
+def test_open_source_model_is_validated(aws,monkeypatch,reply,expected):
+    from botocore.exceptions import ClientError
+    path=aws.post("/runs?upload="+upload(aws)).json()["status_url"]+"/chat"
+    monkeypatch.setenv("LOCAL_FALLBACK","1")
+    class Down:
+        def __getattr__(self,name):
+            def reject(**kw):
+                raise ClientError({"Error":{"Code":"ValidationException","Message":"Operation not allowed"}},name)
+            return reject
+    seen=[]
+    def offline(**kw):
+        if "texts" in kw:
+            return dict(value=[[1,0] for _ in kw["texts"]],model="bge-small-en-v1.5 (local)")
+        if "generate" in kw:
+            seen.append(kw)
+            return dict(value=reply,model="Qwen2.5-1.5B-Instruct (local)")
+        return dict(value="method",model="SmolLM2-135M-Instruct")
+    monkeypatch.setattr(ai,"client",lambda _:Down())
+    monkeypatch.setattr(ai,"local_llm",lambda:True)
+    monkeypatch.setattr(ai,"local",offline)
+    result=aws.post(path,json={"question":"How is the forecast calculated?"}).json()
+    assert seen and seen[0]["system"]==ai.SYSTEM+ai.LOCAL_HINTS and "P01" in seen[0]["citations"]
+    assert "Policies you may cite:" in seen[0]["generate"]
+    assert "P09" not in seen[0]["citations"]
+    assert result["chat_model"]==expected and result["embedding_model"]=="bge-small-en-v1.5 (local)"
+    assert list(result["sources"])==["P01"]
+    assert result["prompt"]==("v2-local" if expected!=ai.GUIDED else "v2")

@@ -12,6 +12,12 @@ The demo user buttons issue eight-hour sessions without passwords. Anyone on the
 
 A single worker processes batches of up to eight. A small artificial delay makes polling visible. A2 uses faults.json. A retained queue row simulates lost acknowledgement after the S0006 commit. Duplicate deliveries skip committed results. A failed task stays in SQLite for review. Events use Unix seconds.
 
+## Chat on the Mac
+
+    bash start-demo.sh
+
+This runs local mode with AWS credentials disabled. Chat uses the open-source local models when they are present in .models: Qwen2.5-1.5B-Instruct for answers and bge-small-en-v1.5 for retrieval. Without them it falls back to SmolLM2 guided replies. Each reply names the models it used. install_models.sh installs them (set SKIP_LOCAL_LLM=1 to skip; needs about 2 GB RAM).
+
 ## Verification
 
     SAVE_LOCAL_RESULTS=1 .venv/bin/python -m pytest -qs

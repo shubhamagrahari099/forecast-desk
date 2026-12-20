@@ -163,7 +163,8 @@ def message(tid:str,request:Request,body:dict):
             raise HTTPException(503,"Status lookup timed out. Please try again.")
         except (BotoCoreError,ClientError,ValueError,KeyError,TypeError,IndexError):
             raise HTTPException(503,"Could not verify the answer. Please try again.")
-    reply.update(run=target,style="short" if short else "standard",prompt=PROMPT)
+    reply.update(run=target,style="short" if short else "standard")
+    reply.setdefault("prompt",PROMPT)
     seq=row["revision"]+1
     with db:
         db.execute("begin immediate")
