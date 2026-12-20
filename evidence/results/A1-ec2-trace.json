@@ -1,0 +1,80 @@
+{
+  "request_id": "fa2af32dede7d87c1b48e1146cef91aa",
+  "ts": 1797750265.49861,
+  "stages": [
+    {
+      "stage": "tool.status",
+      "outcome": "ok",
+      "offset_ms": 1.79,
+      "state": "complete",
+      "success": 1000,
+      "failed": 0,
+      "ms": 1.25
+    },
+    {
+      "stage": "retrieval",
+      "outcome": "ok",
+      "offset_ms": 3.52,
+      "provider": "Potion 2M",
+      "ids": [
+        "P12",
+        "P01",
+        "P08"
+      ],
+      "ms": 256.26
+    },
+    {
+      "stage": "bedrock.titan",
+      "outcome": "error",
+      "model": "amazon.titan-embed-text-v2:0",
+      "offset_ms": 3.54,
+      "error": "ValidationException",
+      "ms": 83.53
+    },
+    {
+      "stage": "fallback.titan",
+      "outcome": "ok",
+      "model": "Potion 2M",
+      "offset_ms": 87.27,
+      "ms": 172.41
+    },
+    {
+      "stage": "llm",
+      "outcome": "ok",
+      "offset_ms": 259.81,
+      "provider": "SmolLM2 135M \u00b7 guided replies",
+      "ids": [
+        "P01"
+      ],
+      "ms": 1089.13
+    },
+    {
+      "stage": "bedrock.nova",
+      "outcome": "error",
+      "model": "amazon.nova-micro-v1:0",
+      "offset_ms": 259.82,
+      "error": "ValidationException",
+      "ms": 30.93
+    },
+    {
+      "stage": "fallback.nova",
+      "outcome": "ok",
+      "model": "SmolLM2 135M \u00b7 guided replies",
+      "offset_ms": 290.9,
+      "ms": 1057.93
+    }
+  ],
+  "tokens": {
+    "local_embedding": 203,
+    "local_input": 49
+  },
+  "usd": 0,
+  "rates": {},
+  "incomplete": true,
+  "citations": [
+    "P01"
+  ],
+  "route": "/runs/{run}/chat",
+  "http": 200,
+  "ms": 1353.86
+}

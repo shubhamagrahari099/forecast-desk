@@ -2,8 +2,9 @@
 from pathlib import Path
 import json
 import sys
+import os
 
-root = Path("/opt/forecast-models")
+root = Path(os.environ.get("MODEL_ROOT","/opt/forecast-models"))
 
 
 def embed(texts):
@@ -26,7 +27,7 @@ def embed(texts):
     return dict(value=result,tokens=count)
 
 
-def classify(text):
+def classify(text,actions=None):
     from tokenizers import Tokenizer
     import numpy as np
     import onnxruntime as ort
@@ -38,9 +39,13 @@ def classify(text):
     tok = Tokenizer.from_file(str(root / "chat-tokenizer.json"))
     labels = ["status","method","failure","retry","other"]
     prompt = """<|im_start|>system
-Pick one number. 1 run status, 2 forecast method, 3 failures, 4 retries, 5 unrelated.<|im_end|>
+Classify this follow-up about the current forecast. Reply with one digit. 1 current counts or completion, 2 calculation method, 3 failed series, 4 retry limits, 5 unsupported or financial questions.<|im_end|>
 <|im_start|>user
 """ + text[:180] + "<|im_end|>\n<|im_start|>assistant\n"
+    if actions:
+        labels=actions
+        prompt=("Choose the safest manual review recommendation. Return a number.\n"+
+                "\n".join(f"{i+1}. {a}" for i,a in enumerate(actions))+"\n"+text[:300]+"\nChoice: ")
     ids = np.array([tok.encode(prompt,add_special_tokens=False).ids],dtype=np.int64)
     inputs = {"input_ids":ids,"attention_mask":np.ones_like(ids),
               "position_ids":np.arange(ids.size,dtype=np.int64)[None,:]}
@@ -51,10 +56,10 @@ Pick one number. 1 run status, 2 forecast method, 3 failures, 4 retries, 5 unrel
         else:
             feed[arg.name] = inputs[arg.name]
     logits = model.run(["logits"],feed)[0][0,-1]
-    choices = [tok.encode(str(i),add_special_tokens=False).ids[-1] for i in range(1,6)]
+    choices = [tok.encode(str(i),add_special_tokens=False).ids[-1] for i in range(1,len(labels)+1)]
     return dict(value=labels[int(np.argmax(logits[choices]))],tokens=int(ids.size))
 
 
 if __name__ == "__main__":
     request = json.load(sys.stdin)
-    print(json.dumps(embed(request["texts"]) if "texts" in request else classify(request["question"])))
+    print(json.dumps(embed(request["texts"]) if "texts" in request else classify(request["question"],request.get("actions"))))

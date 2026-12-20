@@ -3,6 +3,7 @@ import json
 import logging
 import os
 import time
+from concurrent.futures import wait as wait_for
 from functools import lru_cache
 
 import boto3
@@ -61,12 +62,39 @@ def dispatch(db, sqs, url):
     return True
 
 
+VISIBILITY = 60
+HEARTBEAT = int(os.getenv("VISIBILITY_HEARTBEAT","20"))
+
+
+def heartbeat(sqs, url, jobs, every=None):
+    """Keep in-flight messages invisible while their task is still running.
+
+    A three-minute job would otherwise reappear after 60 seconds and be received
+    again. Every `every` seconds the visibility of each unfinished message is reset
+    to VISIBILITY, so a crashed worker still releases it within one period.
+    Total SQS visibility is capped at 12 hours per receipt."""
+    every = every or HEARTBEAT
+    pending = {job: handle for handle, job in jobs}
+    while pending:
+        finished, _ = wait_for(list(pending), timeout=every)
+        for job in finished:
+            pending.pop(job)
+        for job, handle in list(pending.items()):
+            try:
+                sqs.change_message_visibility(QueueUrl=url, ReceiptHandle=handle,
+                                              VisibilityTimeout=VISIBILITY)
+            except ClientError as exc:
+                # Receipt expired: another delivery may follow. Durable status makes it safe.
+                logging.warning("Visibility extension failed: %s",exc.response["Error"]["Code"])
+                pending.pop(job)
+
+
 def consume(db, pool, process, slots, delay, wait=10):
     url = os.environ["QUEUE_URL"]
     sqs = client("sqs")
     sending = dispatch(db,sqs,url)
     messages = sqs.receive_message(QueueUrl=url,MaxNumberOfMessages=slots,
-        WaitTimeSeconds=0 if sending else wait,VisibilityTimeout=60).get("Messages",[])
+        WaitTimeSeconds=0 if sending else wait,VisibilityTimeout=VISIBILITY).get("Messages",[])
     jobs = []
     for msg in messages:
         try:
@@ -79,6 +107,7 @@ def consume(db, pool, process, slots, delay, wait=10):
                             where run=? and sid=?""",(run,sid)).fetchone()
         if row:  # Unknown messages are redriven to the DLQ.
             jobs.append((msg["ReceiptHandle"],pool.submit(process,(None,run,sid,row[0]),delay)))
+    heartbeat(sqs,url,jobs)
     done = []
     for handle, job in jobs:
         if job.result():

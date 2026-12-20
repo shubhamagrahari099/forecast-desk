@@ -26,6 +26,7 @@ def connect():
 
 
 def setup():
+    import workflow
     with connect() as db:
         db.executescript("""
         pragma journal_mode=wal;
@@ -39,6 +40,7 @@ def setup():
         create table if not exists events(run text,sid text,attempt integer,event text,ts real);
         create index if not exists timeline on events(run,ts);
         """)
+        workflow.setup(db)
 
 
 def parse(raw):

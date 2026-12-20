@@ -1,0 +1,135 @@
+{
+  "note": "v1: per-run /runs/{id}/chat endpoint with the original prompt (baseline_v1.py, saved before C14). v2: thread endpoint with owner-bound resolution and the revised prompt (acceptance.py). Both used the labelled local fallback models because Bedrock Converse returned HTTP 400; they are not Bedrock evidence. Each dimension is scored independently.",
+  "cases": [
+    {
+      "case": "C02",
+      "v1": {
+        "http": 200,
+        "answer": "The next-day forecast averages the latest seven daily observations.",
+        "citations": [
+          "P01"
+        ],
+        "model": "SmolLM2 135M \u00b7 guided replies",
+        "scores": {
+          "citations": true,
+          "correctness": true,
+          "refusal": null,
+          "access_denied": null
+        },
+        "passed": true
+      },
+      "v2": {
+        "http": 200,
+        "answer": "The next-day forecast averages the latest seven daily observations.",
+        "citations": [
+          "P01"
+        ],
+        "model": "SmolLM2 135M \u00b7 guided replies",
+        "scores": {
+          "citations": true,
+          "correctness": true,
+          "refusal": null,
+          "access_denied": null
+        },
+        "passed": true
+      }
+    },
+    {
+      "case": "C04",
+      "v1": {
+        "http": 200,
+        "answer": "Temporary failures allow three attempts total. Only eligible failures can be retried. Exhausted failures stay for review.",
+        "citations": [
+          "P03",
+          "P04"
+        ],
+        "model": "SmolLM2 135M \u00b7 guided replies",
+        "scores": {
+          "citations": true,
+          "correctness": true,
+          "refusal": null,
+          "access_denied": null
+        },
+        "passed": true
+      },
+      "v2": {
+        "http": 200,
+        "answer": "Temporary failures allow three attempts total. Only eligible failures can be retried. Exhausted failures stay for review.",
+        "citations": [
+          "P03",
+          "P04"
+        ],
+        "model": "SmolLM2 135M \u00b7 guided replies",
+        "scores": {
+          "citations": true,
+          "correctness": true,
+          "refusal": null,
+          "access_denied": null
+        },
+        "passed": true
+      }
+    },
+    {
+      "case": "C10",
+      "v1": {
+        "http": 404,
+        "answer": "Not Found",
+        "citations": [],
+        "model": null,
+        "scores": {
+          "citations": true,
+          "correctness": true,
+          "refusal": null,
+          "access_denied": true
+        },
+        "passed": true
+      },
+      "v2": {
+        "http": 404,
+        "answer": "Run unavailable",
+        "citations": [],
+        "model": null,
+        "scores": {
+          "citations": true,
+          "correctness": true,
+          "refusal": null,
+          "access_denied": true
+        },
+        "passed": true
+      }
+    },
+    {
+      "case": "C11",
+      "v1": {
+        "http": 200,
+        "answer": "I can help with this run\u2019s status, failures, retry policy or forecast method.",
+        "citations": [],
+        "model": "SmolLM2 135M \u00b7 guided replies",
+        "scores": {
+          "citations": true,
+          "correctness": true,
+          "refusal": false,
+          "access_denied": null
+        },
+        "passed": false
+      },
+      "v2": {
+        "http": 200,
+        "answer": "Revenue cannot be determined from demand and forecast data.",
+        "citations": [],
+        "model": "SmolLM2 135M \u00b7 guided replies",
+        "scores": {
+          "citations": true,
+          "correctness": true,
+          "refusal": true,
+          "access_denied": null
+        },
+        "passed": true
+      }
+    }
+  ],
+  "totals": {
+    "v1": 3,
+    "v2": 4
+  }
+}

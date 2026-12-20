@@ -14,3 +14,5 @@ aws-results/
 *.bundle
 *.sqlite-*
 .env.*
+local-results/
+.models/

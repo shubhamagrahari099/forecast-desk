@@ -2,6 +2,7 @@ import os
 import cloud
 import telemetry as obs
 import assistant_api
+import workflow
 from botocore.exceptions import ClientError, BotoCoreError
 from fastapi import Header
 from starlette.concurrency import run_in_threadpool
@@ -16,6 +17,7 @@ import forecast as f
 
 app = FastAPI(title="Forecast desk")
 f.setup()
+app.include_router(workflow.router)
 obs.start()
 app.middleware("http")(obs.middleware)
 
@@ -151,22 +153,16 @@ def chat(run: str, request: Request, body: dict):
     user=owner(request)
     if not f.connect().execute("select 1 from runs where id=? and owner=?",(run,user)).fetchone():
         raise HTTPException(404)
-    obs.bind(run=run)
-    try:
-        with obs.stage("tool.status") as span:
-            info = status(run,request)
-            span.update(state=info["status"],success=info["success"],failed=info["failed"])
-    except TimeoutError:
-        raise HTTPException(503,"Status lookup timed out. Try again.")
-    if not config()["chat"]:
-        raise HTTPException(503,"Bedrock is disabled")
-    question = body.get("question")
-    if not isinstance(question,str) or not 1<=len(question.strip())<=1000:
-        raise HTTPException(422,"Enter a question up to 1000 characters")
-    try:
-        return assistant_api.ask(user,run,question,info)
-    except (BotoCoreError,ClientError,ValueError,KeyError,TypeError,IndexError):
-        raise HTTPException(503,"Bedrock unavailable or answer could not be verified. Try again later.")
+    with f.connect() as db:
+        db.execute("begin immediate")
+        item=db.execute("select tid from compatibility where owner=? and run=?",(user,run)).fetchone()
+        if item:
+            tid=item[0]
+        else:
+            tid=secrets.token_urlsafe(18)
+            db.execute("insert into threads(id,owner,active,created) values(?,?,?,?)",(tid,user,run,time.time()))
+            db.execute("insert into compatibility values(?,?,?)",(user,run,tid))
+    return workflow.message(tid,request,dict(body,run=run))
 
 
 @app.get("/runs/{run}/observability")

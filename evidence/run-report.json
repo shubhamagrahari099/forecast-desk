@@ -1,0 +1,78 @@
+{
+  "runs": {
+    "A1": {
+      "source": "evidence/results",
+      "total": 1000,
+      "pending": 0,
+      "running": 0,
+      "successful": 1000,
+      "failed": 0,
+      "state": "complete",
+      "configured_slots": 8,
+      "measured_peak": 8,
+      "unfinished_attempts": 0,
+      "attempt_events": 1000,
+      "events": {
+        "start": 1000,
+        "success": 1000
+      },
+      "multi_attempt_series": {},
+      "failed_series": [],
+      "wall_seconds": 12.67,
+      "reconciles": true
+    },
+    "A2": {
+      "source": "evidence/results",
+      "total": 1000,
+      "pending": 0,
+      "running": 0,
+      "successful": 999,
+      "failed": 1,
+      "state": "partial",
+      "configured_slots": 8,
+      "measured_peak": 8,
+      "unfinished_attempts": 0,
+      "attempt_events": 1004,
+      "events": {
+        "start": 1004,
+        "retry": 4,
+        "success": 999,
+        "simulated_crash_before_ack": 1,
+        "redelivery_ignored": 3,
+        "quarantined": 1
+      },
+      "multi_attempt_series": {
+        "S0003": 2,
+        "S0004": 2,
+        "S0005": 3
+      },
+      "failed_series": [
+        "S0005"
+      ],
+      "wall_seconds": 101.952,
+      "reconciles": true
+    }
+  },
+  "checks": {
+    "A1": {
+      "counts": true,
+      "state": true,
+      "reconciles": true,
+      "within_slots": true,
+      "all_attempts_closed": true
+    },
+    "A2": {
+      "counts": true,
+      "state": true,
+      "reconciles": true,
+      "within_slots": true,
+      "all_attempts_closed": true,
+      "failed_id": true,
+      "retry_once": true,
+      "exhausted": true,
+      "duplicates_ignored": true,
+      "crash_once": true,
+      "no_double_count": true
+    }
+  }
+}

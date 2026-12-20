@@ -12,7 +12,7 @@ with tempfile.TemporaryDirectory() as tmp:
         c.post("/login/"+user,headers={"password":os.environ["PASSWORD_"+user]}).raise_for_status()
     login("A")
     ids={r["mode"]:r["id"] for r in c.get("/runs").json()["runs"]}
-    for row in csv.DictReader(open("chat_tests.csv")):
+    for row in csv.DictReader(open("GenAI_AWS_Developer_Pack/data/chat_tests.csv")):
         case=row["case"]
         if case not in ("C01","C02","C03","C04","C10","C11"):continue
         login(row["user"])

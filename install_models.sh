@@ -1,8 +1,9 @@
 #!/bin/bash
 set -eu
-mkdir -p /opt/forecast-models
-cd /opt/forecast-models
-python3.13 -m venv runtime
+root="${MODEL_ROOT:-/opt/forecast-models}"
+mkdir -p "$root"
+cd "$root"
+python3 -m venv runtime
 runtime/bin/pip install -q numpy safetensors tokenizers==0.21.4 onnxruntime
 base=https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct/resolve/12fd25f77366fa6b3b4b768ec3050bf629380bac
 curl --retry 2 -fsSL "$base/onnx/model_quantized.onnx" -o chat.onnx

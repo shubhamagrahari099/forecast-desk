@@ -1,0 +1,12 @@
+version: 0.2
+phases:
+  install:
+    runtime-versions:
+      python: 3.13
+    commands:
+      - python -m pip install -q -r requirements.txt
+  build:
+    on-failure: ABORT
+    commands:
+      - python -m pytest -q -x
+      - python package_app.py

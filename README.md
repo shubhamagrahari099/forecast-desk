@@ -22,4 +22,7 @@ The integration test uses a temporary database and the supplied checker. It meas
 
 ## Assignment status
 
+See [SUBMISSION.md](SUBMISSION.md) for the evidence index, results, known limitations and rollback point, and [ARCHITECTURE.md](ARCHITECTURE.md) for the diagram. `python report.py --check` recomputes peak concurrency, attempts, reconciliation and the prompt comparison from evidence/.
+
+
 AI-assisted code and documentation generated with Codex. The supplied inputs and checker are unchanged. Pending account verification in CloudShell and Bedrock Workbench HTTP 400 on Nova Micro need follow-up with DevOps. Confirm the approved sandbox before cloud work. See [AWS deployment](AWS.md) for the optional cloud mode, prerequisites and remaining live validation.

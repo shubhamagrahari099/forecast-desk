@@ -2,6 +2,7 @@ import io
 import json
 import subprocess
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -160,3 +161,37 @@ def test_trace_timeout_recovery_and_cost(aws,monkeypatch):
     assert aws.get(path+"/observability").json()["traces"][0]["exported"]
     aws.post("/login/B",headers={"password":"beta"})
     assert aws.get(path+"/observability").status_code==404
+
+
+def test_visibility_heartbeat(aws,monkeypatch):
+    """A long task must not reappear on the queue while it is still running."""
+    import threading
+    sqs=cloud.client("sqs")
+    url=sqs.create_queue(QueueName="slow")["QueueUrl"]
+    sqs.send_message(QueueUrl=url,MessageBody="x")
+    monkeypatch.setattr(cloud,"VISIBILITY",1)
+    handle=sqs.receive_message(QueueUrl=url,VisibilityTimeout=1)["Messages"][0]["ReceiptHandle"]
+    calls=[]
+    real=sqs.change_message_visibility
+    def spy(**kw):
+        calls.append(kw["VisibilityTimeout"])
+        return real(**kw)
+    monkeypatch.setattr(sqs,"change_message_visibility",spy)
+    release=threading.Event()
+    seen=[]
+    def probe():
+        # Poll for a redelivery while the slow task runs.
+        for _ in range(4):
+            seen.extend(sqs.receive_message(QueueUrl=url,WaitTimeSeconds=0).get("Messages",[]))
+            time.sleep(.5)
+        release.set()
+    with ThreadPoolExecutor(2) as pool:
+        slow=pool.submit(release.wait)
+        threading.Thread(target=probe).start()
+        cloud.heartbeat(sqs,url,[(handle,slow)],every=.3)
+    assert calls and not seen
+    fast=ThreadPoolExecutor(1).submit(lambda:True)
+    fast.result()
+    calls.clear()
+    cloud.heartbeat(sqs,url,[(handle,fast)],every=.3)
+    assert not calls

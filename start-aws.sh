@@ -13,6 +13,7 @@ for user in A B; do
     export "LIVE_PASSWORD_$user=$password"
 done
 unset password
+.venv/bin/python -c "import live; live.configure(); import forecast; forecast.setup()"
 .venv/bin/python live.py worker &
 worker=$!
 trap 'kill "$worker" 2>/dev/null || true' EXIT

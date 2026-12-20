@@ -19,6 +19,13 @@ progress{width:100%;height:22px;accent-color:#168568}#msg,#errors{color:#9b3917}
 .bar{background:#157867;height:100%;position:absolute}.bad{background:#bb461c}
 pre{white-space:pre-wrap}summary{cursor:pointer;color:#164fba}
 @media(max-width:570px){.spanRow{grid-template-columns:1fr}}
+.subtle{background:#edf2fa;color:#164988}
+#question{flex:1;min-width:180px;border:1px solid #bac9dc}
+#transcript{max-height:380px;overflow:auto;margin:16px 0}
+#context,.meta{font-size:13px;color:#4c637c;margin:10px 0}
+article{overflow-wrap:anywhere;border-top:1px solid #d4dfed;padding:14px 0}
+.rule{font-size:14px;padding:6px 10px;border-left:3px solid #157867;background:#f3faf8}
+#reviewMsg,#answer{margin-top:10px;color:#8b401b}
 </style>
 <header><div><small>LOCAL DEMO · SQLITE</small><h1>Forecast desk</h1></div>
 <div><input id="pwd" hidden type="password" placeholder="Password"> User <button onclick="login('A')">A</button> <button onclick="login('B')">B</button></div></header>
@@ -30,9 +37,15 @@ pre{white-space:pre-wrap}summary{cursor:pointer;color:#164fba}
 <section hidden id="panel"><div class="row"><h2 id="state"></h2><select id="runs" aria-label="Run history"></select></div>
 <progress></progress><p id="counts"></p><p id="errors"></p>
 <div id="links" hidden><a id="results">Download results</a> <a id="events">Worker log</a></div></section>
-<section id="chat" hidden><h2>Ask about the selected run</h2>
-<form id="ask"><input required maxlength="1000" placeholder="What failed?" id="question"><button>Ask assistant</button></form>
-<p style="white-space:pre-wrap" id="answer"></p></section>
+<section hidden id="chat">
+<div class="row"><h2>Forecast assistant</h2><button id="newThread">New chat</button></div>
+<div class="row"><select id="thread" aria-label="Conversation"></select><button class="subtle" id="purge">Delete chat</button><button class="subtle" id="forget">Forget preference</button></div>
+<p id="context"></p><div id="transcript" aria-live="polite"></div>
+<form id="ask" class="row"><input required maxlength="1000" placeholder="Ask about A1 or A2…" id="question"><button>Send</button></form>
+<p id="answer" role="status"></p>
+</section>
+<section hidden id="review"><div class="row"><h2>Recommendation review</h2><button id="generate">Generate draft</button></div>
+<p>Review only. Decisions never run or retry tasks.</p><p id="reviewMsg" role="status"></p><div id="audit"></div></section>
 <section hidden id="obs">
 <div class="row"><h2>Observability</h2><span id="cw"></span><button id="refreshObs">Refresh</button></div>
 <div id="tiles"></div><p id="note"></p>
@@ -58,12 +71,19 @@ async function historyList(id){
  $('#msg').textContent='Signed in as demo user '+d.owner
  $('#runs').replaceChildren(...d.runs.map(r=>new Option(r.mode+' · '+r.id,r.id)))
  $('#panel').hidden=!d.runs.length
- $('#chat').hidden=!config.chat||!d.runs.length
+ userKey='forecast:'+d.owner+':'
+ $('#chat').hidden=!config.chat
+ if(config.chat)await listThreads()
+ id=id||sessionStorage.getItem(userKey+'run')
+ if(!d.runs.some(r=>r.id===id))id=null
  if(id)$('#runs').value=id
  if(d.runs.length)poll()
  }catch(e){report(e)}
 }
 function poll(){
+ sessionStorage.setItem(userKey+'run',$('#runs').value)
+ $('#review').hidden=true
+ $('#reviewMsg').textContent=''
  $('#obs').hidden=true
  $('#traceDetail').replaceChildren()
  $('#tracePick').replaceChildren()
@@ -83,7 +103,7 @@ function poll(){
  $('#errors').textContent=d.errors.map(r=>r.sid+' — '+r.error+' after '+r.attempts+' attempts. Held for review.').join(' ')
  if(d.status!=='processing'){
  for(const k of ['results','events'])$('#'+k).href=path+'/'+k+'.csv'
- $('#links').hidden=false; refreshObs()
+ $('#links').hidden=false; refreshObs(); showReviews().catch(report)
  return
  }
  }catch(e){report(e);return}
@@ -116,15 +136,118 @@ $('form').onsubmit=async e=>{
  }catch(e){$('#upload').textContent=e.message}
  finally{$('#start').disabled=false}
 }
+let userKey='',chatEpoch=0
+function post(path,data={}){
+ return api(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
+}
+async function listThreads(preferred){
+ const d=await api('/threads')
+ const selected=preferred||sessionStorage.getItem(userKey+'thread')
+ $('#thread').replaceChildren(...d.threads.map(t=>new Option('Chat · '+t.id.slice(0,8)+' · '+new Date(t.created*1000).toLocaleTimeString(),t.id)))
+ if(d.threads.some(t=>t.id===selected))$('#thread').value=selected
+ $('#forget').hidden=!d.style
+ await viewThread()
+}
+async function viewThread(){
+ const epoch=++chatEpoch,id=$('#thread').value
+ $('#answer').textContent=''
+ $('#transcript').replaceChildren()
+ $('#purge').disabled=!id
+ $('#context').textContent='Name a run, for example “How did A1 finish?”'
+ sessionStorage.setItem(userKey+'thread',id)
+ if(!id)return
+ const d=await api('/threads/'+id)
+ if(epoch!==chatEpoch)return
+ if(d.active)$('#context').textContent='Following '+d.active+' · Mention another run to switch.'
+ for(const m of d.messages){
+   const box=element($('#transcript'),'article','')
+   element(box,'b',m.question)
+   element(box,'p',m.reply.answer)
+   for(const [k,v] of Object.entries(m.reply.sources))element(box,'div',k+' · '+v,'rule')
+   if(m.reply.chat_model)element(box,'div',m.reply.chat_model+' · '+m.reply.embedding_model,'meta')
+ }
+ $('#transcript').scrollTop=$('#transcript').scrollHeight
+}
+$('#thread').onchange=()=>viewThread().catch(report)
+$('#newThread').onclick=async()=>{try{await listThreads((await post('/threads')).id)}catch(e){report(e)}}
+$('#purge').onclick=async()=>{
+ const id=$('#thread').value
+ if(!id||!confirm('Delete this chat and its memory? Decisions and preferences stay.'))return
+ try{await api('/threads/'+id,{method:'DELETE'});await listThreads()}catch(e){report(e)}
+}
+$('#forget').onclick=async()=>{
+ try{await api('/preference',{method:'DELETE'});await listThreads();$('#answer').textContent='Saved preference deleted.'}catch(e){report(e)}
+}
 $('#ask').onsubmit=async e=>{
  e.preventDefault()
- const g=generation
- $('#answer').textContent='Checking run and policies…'
+ const q=$('#question').value
+ const button=$('#ask button')
+ button.disabled=true
  try{
- const r=await api('/runs/'+$('#runs').value+'/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:$('#question').value})})
- if(g===generation)$('#answer').textContent=[r.answer,...(r.chat_model?[r.chat_model+' · Embeddings: '+r.embedding_model]:[]),...Object.entries(r.sources).map(([id,rule])=>id+' · '+rule)].join('\n')
- }catch(e){if(g===generation)$('#answer').textContent=e.message}
- finally{if(g===generation){$('#tracePick').replaceChildren();refreshObs()}}
+   if(!$('#thread').value)await listThreads((await post('/threads')).id)
+   const id=$('#thread').value
+   $('#answer').textContent='Checking run and policies…'
+   const r=await post('/threads/'+id+'/messages',{question:q})
+   if(id!==$('#thread').value)return
+   $('#question').value=''
+   const selector=$('#runs')
+   if(r.run&&Array.from(selector.options).some(o=>o.value===r.run)){
+     selector.value=r.run
+     sessionStorage.setItem(userKey+'run',r.run)
+     $('#tracePick').replaceChildren()
+     poll()
+   }
+   await listThreads(id)
+ }catch(e){$('#answer').textContent=e.message;refreshObs()}
+ finally{button.disabled=false}
+}
+async function showReviews(){
+ const run=$('#runs').value
+ $('#review').hidden=true
+ if($('#runs').selectedOptions[0]?.text.slice(0,2)!=='A2'||!config.chat)return
+ const d=await api('/runs/'+run+'/reviews')
+ if(run!==$('#runs').value)return
+ $('#review').hidden=false
+ const root=$('#audit')
+ root.replaceChildren()
+ const latest=new Set()
+ for(const r of d.history){
+   const item=element(root,'article','')
+   const current=!latest.has(r.id)
+   latest.add(r.id)
+   element(item,'b','Version '+r.version+' · '+(r.decision|| (current?'Pending':'Superseded')))
+   element(item,'p',r.recommendation)
+   element(item,'div','Run '+r.run+' · '+r.failures.map(f=>f.sid+' · '+f.attempts+' attempts · '+f.error).join(', '))
+   for(const [k,v] of Object.entries(r.policies))element(item,'div',k+' · '+v,'rule')
+   element(item,'div',[r.id,r.model,r.prompt,new Date(r.timestamp*1000).toLocaleString(),r.editor?'Edited by '+r.editor:'',r.reviewer?'Reviewer '+r.reviewer+' · '+new Date(r.decided*1000).toLocaleString():''].filter(Boolean).join(' · '),'meta')
+   if(!current)continue
+   const row=element(item,'div','','row')
+   function action(label,kind,select){
+     const btn=element(row,'button',label,kind==='accept'?'':'subtle')
+     btn.onclick=async()=>{
+       btn.disabled=true
+       try{
+         await post('/reviews/'+r.id,{action:kind,version:r.version,...(select?{recommendation:select.value}:{})})
+         await showReviews()
+         $('#reviewMsg').textContent=kind==='edit'?'New version requires review.':'Decision recorded for version '+r.version
+       }catch(e){$('#reviewMsg').textContent=e.message;btn.disabled=false}
+     }
+   }
+   if(r.version===1){
+     const select=element(row,'select','')
+     select.setAttribute('aria-label','Choose a revised recommendation')
+     for(const a of d.actions)if(a!==r.recommendation)select.add(new Option(a,a))
+     action('Save one edit','edit',select)
+   }
+   if(!r.decision){action('Accept','accept');action('Reject','reject')}
+ }
+}
+$('#generate').onclick=async()=>{
+ $('#generate').disabled=true
+ $('#reviewMsg').textContent='Validating the failed series and policies…'
+ try{await post('/runs/'+$('#runs').value+'/reviews');$('#reviewMsg').textContent='';await showReviews();refreshObs()}
+ catch(e){$('#reviewMsg').textContent=e.message}
+ finally{$('#generate').disabled=false}
 }
 let refreshTimer
 function element(parent,tag,text,cls){
@@ -160,7 +283,7 @@ async function refreshObs(){
  try{
   const data=await api('/runs/'+run+'/observability')
   if(g!==generation)return
-  const traces=data.traces,chats=traces.filter(t=>t.route.endsWith('/chat'))
+  const traces=data.traces,chats=traces.filter(t=>(t.route.endsWith('/chat')||t.route.endsWith('/messages')))
   $('#cw').textContent=data.cloudwatch?'CloudWatch · '+traces.filter(t=>!t.exported).length+' pending':'Local traces'
   $('#cw').dataset.enabled=String(data.cloudwatch)
   $('#obs').hidden=false
@@ -193,7 +316,7 @@ async function refreshObs(){
    (chats.some(t=>t.incomplete)?' Partial estimate — failed or unpriced calls excluded.':'')+
    (data.origin?' Worker correlation ID '+data.origin:'')
   const select=$('#tracePick'),previous=select.value
-  const ordered=[...chats,...traces.filter(t=>!t.route.endsWith('/chat'))]
+  const ordered=[...chats,...traces.filter(t=>!(t.route.endsWith('/chat')||t.route.endsWith('/messages')))]
   select.replaceChildren(...ordered.map(t=>new Option(new Date(t.ts*1000).toLocaleTimeString()+' · '+t.route.split('/').pop()+' · '+t.http+' · '+t.request_id.slice(0,8),t.request_id)))
   if(ordered.some(t=>t.request_id===previous))select.value=previous
   select.onchange=()=>traceDetail(ordered.find(t=>t.request_id===select.value))

@@ -47,14 +47,14 @@ Open http://127.0.0.1:8000 exactly. The bucket accepts POST from this origin onl
 
 ## How it works
 
-The API signs a five-minute S3 POST for one user-specific key, limited to 1 MB. The browser uploads directly. FastAPI reads back the caller's object, validates the CSV and atomically creates the run, tasks and outgoing queue rows. The worker publishes batches of up to ten, clearing only successful sends. A crash can repeat a send. The worker checks durable task status on every receipt and acknowledges SQS after the result commits. Eight threads share one worker. A2 business failures are quarantined in SQLite after three attempts. Undeliverable messages redrive to the SQS dead-letter queue after eight receives. Inspect both queues if progress stalls. The 60-second visibility period is for short forecasts. Extend visibility periodically for longer jobs.
+The API signs a five-minute S3 POST for one user-specific key, limited to 1 MB. The browser uploads directly. FastAPI reads back the caller's object, validates the CSV and atomically creates the run, tasks and outgoing queue rows. The worker publishes batches of up to ten, clearing only successful sends. A crash can repeat a send. The worker checks durable task status on every receipt and acknowledges SQS after the result commits. Eight threads share one worker. A2 business failures are quarantined in SQLite after three attempts. Undeliverable messages redrive to the SQS dead-letter queue after eight receives. Inspect both queues if progress stalls. The 60-second visibility period is for short forecasts. While a task runs the worker resets its visibility to 60 seconds every VISIBILITY_HEARTBEAT seconds (default 20), so a three-minute job is not redelivered and a crashed worker releases it within one period.
 
 For approved chat testing, run the following inside the private EC2 session. The environment file is trusted root-generated configuration. Do not enable tracing.
 
     cd /opt/forecast
     sudo sh -c 'set -a; . /etc/forecast.env; exec venv/bin/python check_access.py --bedrock'
 
-After both pass and model use is approved, edit ENABLE_CHAT to 1 using sudoedit /etc/forecast.env and restart forecast-api. Refresh the dashboard. Chat reads the selected run and three recent turns and retrieves three current rules by local vector similarity. The first question embeds all current rules. Restart after runbook changes. A model error or invalid citation returns a recoverable error. The model has no mutation tools. Citation membership does not prove semantic correctness. Separate chat threads, preference lifecycle, full C01–C14 evaluation and human review remain future work.
+After both pass and model use is approved, edit ENABLE_CHAT to 1 using sudoedit /etc/forecast.env and restart forecast-api. Refresh the dashboard. Chat reads the selected run and three recent turns and retrieves three current rules by local vector similarity. The first question embeds all current rules. Restart after runbook changes. A model error or invalid citation returns a recoverable error. The model has no mutation tools. Citation membership does not prove semantic correctness. Chat threads, the saved preference, C01–C14 and human review are implemented; see SUBMISSION.md for outcomes and the Bedrock blocker.
 
 ## Operations
 
