@@ -71,6 +71,17 @@ AWS: follow [AWS.md](AWS.md) (access check → package → CloudFormation change
 .venv/bin/python verify_host.py               # smoke test the deployed host over SSM
 ```
 
+C01–C14 and the review flow on a throwaway copy of the local database. Dummy credentials force the labelled fallback, so nothing is billed. The last rerun is in `evidence/acceptance-rerun.json`: 14/14 pass, one draft edited and accepted, one rejected.
+
+```
+env -u AWS_PROFILE MODEL_ROOT=$PWD/.models FORECAST_MODE=aws FORECAST_DB=$PWD/local.sqlite \
+  PASSWORD_A=a-test PASSWORD_B=b-test ENABLE_CHAT=1 LOCAL_FALLBACK=1 CW_EXPORT=0 \
+  AWS_DEFAULT_REGION=ap-southeast-2 AWS_ACCESS_KEY_ID=testing AWS_SECRET_ACCESS_KEY=testing \
+  AWS_CONFIG_FILE=/dev/null AWS_SHARED_CREDENTIALS_FILE=/dev/null UPLOAD_BUCKET=none QUEUE_URL=none \
+  CHAT_MODEL=amazon.nova-micro-v1:0 EMBED_MODEL=amazon.titan-embed-text-v2:0 \
+  .venv/bin/python acceptance.py
+```
+
 To smoke-test a revision manually, open the tunnel (`bash open-host.sh`) and check that `/config` returns 200. Log in as A, check that the A1 status shows 1000 successful, ask "How did A1 finish?", then log in as B and confirm that A1's status URL returns 404.
 
 **Rollback point.** On the host, `/opt/forecast-backup-5QujFo` holds the API, model adapter, UI and environment from before the chat revision. Restore all four together and restart `forecast-api`. The deployed revision for the acceptance run is archive digest `39a9b64b513ef88df9123b802690a4a7603d0990805166c9009c291cd03b0eee`.
