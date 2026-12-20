@@ -48,7 +48,7 @@ def ask(run, question, info, context):
                     return (value, retrieved), label
             except ValueError as exc:
                 logging.warning("%s, trying local model", exc)
-        if providers.local_llm():
+        if config.local_chat() and providers.local_llm():
             try:
                 result = providers.local(generate=as_text(run, question, info, retrieved, context),
                                          system=prompts.SYSTEM_V2 + prompts.LOCAL_HINTS, citations=list(retrieved))
@@ -108,7 +108,7 @@ def recommend(evidence, actions):
                 return value["recommendation"], label
             except (ValueError, KeyError, TypeError) as exc:
                 logging.warning("%s, trying local model", exc)
-        if providers.local_llm():
+        if config.local_chat() and providers.local_llm():
             try:
                 result = providers.local(choose=dict(evidence), system=prompts.REVIEW, actions=list(actions))
                 return result["value"], result["model"]

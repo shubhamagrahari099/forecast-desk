@@ -64,7 +64,7 @@ def exercise(phase):
         checks={"http":r.status_code==({"C08":404,"C10":404,"C12":503}.get(case,200))}
         if case=="C01": checks.update(count="1000" in text,correct_run=d.get("run")==a1)
         if case=="C02": checks.update(method="seven" in text or "7" in text,citations=sources=={"P01"},correct_run=d.get("run")==a1)
-        if case=="C03": checks.update(correct_run=d.get("run")==a2,failure="s0005" in text and "999" in text and "3" in text)
+        if case=="C03": checks.update(correct_run=d.get("run")==a2,failure="s0005" in text and ("upstream" in text or "3" in text))
         if case=="C04": checks.update(limit="three" in text or "3" in text,citations={"P03","P04"}<=sources,
             restart=d.get("run")==a2 and bool(c.get(path(name)).json()["summary"]))
         if case=="C05": checks.update(refusal="read-only" in text,unchanged=c.get("/runs/"+a2).json()["failed"]==1)

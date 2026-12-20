@@ -50,19 +50,35 @@ def converse(system, text, max_tokens):
     return response["output"]["message"]["content"][0]["text"]
 
 
+# Transient errors are retried on the next request; anything else (no quota, no model access, no
+# credentials) means Bedrock is unavailable, so it is skipped for BEDROCK_RETRY_SECONDS.
+TRANSIENT = {"ThrottlingException", "ServiceUnavailableException", "ModelNotReadyException",
+             "InternalServerException", "ModelTimeoutException", "ReadTimeoutError", "ConnectTimeoutError"}
+_unavailable = {}       # primary name -> time Bedrock refused it
+
+
+def bedrock_available(name):
+    since = _unavailable.get(name)
+    return since is None or time.monotonic() - since >= config.bedrock_retry_seconds()
+
+
 def primary_or_local(primary, fallback, model, name=None):
-    """Bedrock first (if enabled). On an SDK error, or with Bedrock off, use the fallback.
+    """Bedrock first (if enabled and available). On an SDK error, or with Bedrock off, use the fallback.
 
     With name=None the fallback returns (value, model_label)."""
-    if config.use_bedrock():
+    if config.use_bedrock() and (bedrock_available(primary.__name__) or not config.local_fallback()):
         try:
             with obs.stage("bedrock." + primary.__name__, model=model):
-                return primary(), "Bedrock"
+                value = primary()
+            _unavailable.pop(primary.__name__, None)
+            return value, "Bedrock"
         except (ClientError, BotoCoreError) as exc:
             obs.bind(incomplete=True)
             if not config.local_fallback():
                 raise
             code = exc.response["Error"]["Code"] if isinstance(exc, ClientError) else type(exc).__name__
+            if code not in TRANSIENT:
+                _unavailable[primary.__name__] = time.monotonic()
             logging.warning("Bedrock %s unavailable (%s), using %s", primary.__name__, code, name or "fallback")
     elif not config.local_fallback():
         raise ValueError("No model provider: set USE_BEDROCK=1 or LOCAL_FALLBACK=1")

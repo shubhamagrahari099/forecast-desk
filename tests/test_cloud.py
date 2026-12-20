@@ -237,7 +237,8 @@ def grok(rsps,reply,status=200):
 
 @pytest.mark.parametrize("reply,status,qwen,expected",[
     (dict(answer="It is the mean of the latest seven days.",citations=["P01"]),200,None,"grok-test (xAI API)"),
-    (None,500,dict(answer="Mean of seven days.",citations=["P01"]),"Qwen2.5-1.5B-Instruct (local)"),
+    # With an API configured, local Qwen is not used: an API failure falls to the guided reply.
+    (None,500,dict(answer="Mean of seven days.",citations=["P01"]),prompts.GUIDED),
     (dict(answer="Use a 14-day window.",citations=["P09"]),200,None,prompts.GUIDED),
 ])
 def test_grok_api_fallback_is_validated(aws,monkeypatch,reply,status,qwen,expected):
@@ -310,3 +311,51 @@ def test_api_rate_limit_is_retried(aws,monkeypatch):
             rsps.add("POST",GROK,status=429,json={})
         with pytest.raises(ValueError,match="HTTP 429"):
             providers.api_chat("s","u",providers.reply_schema([]))
+
+
+def test_refused_bedrock_is_skipped_until_retry(aws,monkeypatch):
+    """Zero quota: one refused call, then the API answers directly until BEDROCK_RETRY_SECONDS pass."""
+    import responses
+    path=aws.post("/runs?upload="+upload(aws)).json()["status_url"]+"/chat"
+    bedrock_down(monkeypatch)
+    offline_models(monkeypatch)
+    calls=[]
+    down=providers.bedrock()
+    monkeypatch.setattr(providers,"bedrock",lambda:calls.append(1) or down)
+    body={"question":"How is the forecast calculated?"}
+    with responses.RequestsMock() as rsps:
+        for _ in range(2):
+            grok(rsps,dict(answer="The mean of the latest seven days.",citations=["P01"]))
+        for _ in range(2):
+            assert aws.post(path,json=body).json()["chat_model"]=="grok-test (xAI API)"
+    assert len(calls)==2            # embedding + chat refused once each, then skipped
+    monkeypatch.setenv("BEDROCK_RETRY_SECONDS","0")
+    with responses.RequestsMock() as rsps:
+        grok(rsps,dict(answer="The mean of the latest seven days.",citations=["P01"]))
+        aws.post(path,json=body)
+    assert len(calls)==4
+
+
+def test_run_ids_are_not_counted_as_numbers():
+    from forecast_app.chat import guards
+    info=dict(status="complete",success=1000,failed=0,errors=[])
+    ok="The run ByH5mTClh04VRZn_ztx1bQ is complete with 1,000 successful tasks."
+    assert guards.numbers_ok(ok,info,{},"A1")
+    assert not guards.numbers_ok("The run is complete with 1000 successful tasks in 42 minutes.",info,{},"A1")
+
+
+def test_run_reply_answers_the_pending_question(aws,monkeypatch):
+    run=aws.post("/runs?mode=A1&upload="+upload(aws)).json()["id"]
+    seen=[]
+    def ask(target,question,info,context):
+        seen.append(question)
+        return {"answer":"ok","sources":{}}
+    monkeypatch.setattr(assistant,"ask",ask)
+    tid=aws.post("/threads").json()["id"]
+    def send(q):
+        return aws.post("/threads/"+tid+"/messages",json={"question":q}).json()
+    assert send("How is the prediction made?")["run"] is None
+    assert send("A1")["run"]==run
+    assert seen==["How is the prediction made? (A1)"]
+    send("A1")                      # a second bare reference is a plain status question
+    assert seen[-1]=="A1"

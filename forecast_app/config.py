@@ -121,6 +121,16 @@ def local_fallback():
     return flag("LOCAL_FALLBACK")
 
 
+def bedrock_retry_seconds():
+    """After Bedrock refuses a request (no quota, no access), skip it for this long."""
+    return float(get("BEDROCK_RETRY_SECONDS", 300))
+
+
+def local_chat():
+    """Use the on-host chat model (Qwen). Default: only when no external API is configured."""
+    return flag("LOCAL_CHAT", api() is None)
+
+
 def chat_model():
     return get("CHAT_MODEL", "amazon.nova-micro-v1:0")
 

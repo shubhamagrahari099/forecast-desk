@@ -17,9 +17,9 @@ def configure():
     outputs={x["OutputKey"]:x["OutputValue"] for x in stack["Outputs"]}
     os.environ.update(FORECAST_MODE="aws",FORECAST_DB=str(config.ROOT/"live.sqlite"),
         UPLOAD_BUCKET=outputs["Uploads"],QUEUE_URL=outputs["Queue"])
-    # Chat as in the local profile: Bedrock is skipped (on-demand quota is 0 in this account), so the
-    # external API from .env answers, then local models. Override with USE_BEDROCK=1 or ENABLE_CHAT=0.
-    for key,value in dict(ENABLE_CHAT="1",USE_BEDROCK="0",LOCAL_FALLBACK="1",CW_EXPORT="0",
+    # Chat: Bedrock when available, else the external API from .env (Groq). A refused Bedrock call
+    # (e.g. zero quota) is not retried for BEDROCK_RETRY_SECONDS. ENABLE_CHAT=0 hides chat.
+    for key,value in dict(ENABLE_CHAT="1",USE_BEDROCK="1",LOCAL_FALLBACK="1",CW_EXPORT="0",
                           CHAT_MODEL="amazon.nova-micro-v1:0",EMBED_MODEL="amazon.titan-embed-text-v2:0").items():
         os.environ.setdefault(key,value)
     config.bootstrap()          # secrets such as LLM_API_KEY from the gitignored .env

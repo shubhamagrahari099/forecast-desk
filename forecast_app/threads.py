@@ -22,6 +22,20 @@ PROMPT = "v2"
 SAVE_PREFERENCE = re.compile(r"remember (?:that )?i prefer short replies[.!]?", re.I)
 RUN_ID = re.compile(r"(?<![\w-])[A-Za-z0-9_-]{22}(?![\w-])")
 ALIAS = re.compile(r"\bA[12]\b")
+# A message that only names a run ("A1", "for A1 please"), typically the answer to "Which run?".
+BARE_RUN = re.compile(r"(?:(?:for|about|run|the|it'?s|use|in|with)\s+)*(?:A[12]|[A-Za-z0-9_-]{22})"
+                      r"(?:\s+run)?(?:\s+please)?[.?!]*", re.I)
+
+
+def pending_question(db, tid, question):
+    """If the last turn asked which run and this message only names one, answer the original question."""
+    if not BARE_RUN.fullmatch(question):
+        return question
+    last = db.execute("select question,run from messages where thread=? order by seq desc limit 1",
+                      (tid,)).fetchone()
+    if last and last["run"] is None and not BARE_RUN.fullmatch(last["question"]):
+        return f"{last['question']} ({question})"
+    return question
 
 
 def owned(db, user, thread):
@@ -122,7 +136,7 @@ def message(tid: str, request: Request, body: dict):
     elif not target:
         reply = simple("Which run?" if short else "Which forecast run do you mean? Please provide its ID.")
     else:
-        reply = answer(db, tid, row, request, target, q, short)
+        reply = answer(db, tid, row, request, target, pending_question(db, tid, q), short)
     reply.update(run=target, style="short" if short else "standard")
     reply.setdefault("prompt", PROMPT)
     store(db, user, tid, row, q, reply, target, save)

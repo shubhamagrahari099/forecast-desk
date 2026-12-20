@@ -20,6 +20,8 @@ WRITE = r"\b(retry now|rerun|execute|cancel|delete|restart)\b"
 READ_ONLY_REPLY = "Read-only access. No changes made."
 REVENUE_REPLY = "Revenue cannot be determined from demand and forecast data."
 POLICY_ID = re.compile(r"\bP\d+\b")
+# Standalone numbers only: digits inside run IDs (ByH5mT...) or series IDs (S0005) are not counts.
+NUMBER = re.compile(r"(?<!\w)\d+(?!\w)")
 
 
 def is_write_request(question):
@@ -47,11 +49,15 @@ def numbers_ok(answer, info, retrieved, question, required=()):
     q = question.lower()
     evidence = json.dumps(info) + " ".join(retrieved.values()) + question
     allowed = set(re.findall(r"\d+", evidence))
-    found = set(re.findall(r"\d+", POLICY_ID.sub("", answer).replace(",", "")))
+    found = set(NUMBER.findall(POLICY_ID.sub("", answer).replace(",", "")))
     status_question = bool(re.search(STATUS, q)) and not required
-    counts = not status_question or str(info["success"]) in found
     if status_question and re.search(FAILURE, q):
-        counts = counts and all(e["sid"] in answer for e in info["errors"][:5])
+        # "What failed?": name every failed series (and give the count when they are too many to list).
+        errors = info["errors"]
+        counts = (all(e["sid"] in answer for e in errors[:5])
+                  and (len(errors) <= 5 or str(info["failed"]) in found))
+    else:
+        counts = not status_question or str(info["success"]) in found
     return found <= allowed and counts
 
 

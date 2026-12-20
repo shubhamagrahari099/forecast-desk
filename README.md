@@ -22,11 +22,16 @@ limited to 1 MB, up to 1,000 S#### series, 14 consecutive dates and nonnegative 
 
 ### Chat models
 
-`config/local.env` skips Bedrock (no AWS calls from a laptop). Chat then tries, in order:
+Chat tries, in order:
 
-1. an external OpenAI-compatible API, if configured (Groq `openai/gpt-oss-120b` is tested),
-2. Qwen2.5-1.5B-Instruct on this machine,
-3. SmolLM2 guided replies.
+1. Bedrock Nova Micro, if AWS credentials allow it. A refused call (such as zero quota) is not retried
+   for `BEDROCK_RETRY_SECONDS` (300), so later questions go straight to the next model. `USE_BEDROCK=0`
+   skips Bedrock.
+2. an external OpenAI-compatible API from `.env` (Groq `openai/gpt-oss-120b` is tested),
+3. Qwen2.5-1.5B-Instruct on this machine, only when no API is configured (`LOCAL_CHAT=1` forces it),
+4. SmolLM2 guided replies, when every model's answer fails the checks.
+
+Replying with just a run ("A1") to "Which run?" answers the original question for that run.
 
 Retrieval uses the local bge-small ONNX embeddings. Each reply names the models and prompt version it used, and
 every reply passes the same citation and number checks whatever model wrote it.

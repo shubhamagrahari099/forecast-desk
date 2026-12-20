@@ -5,10 +5,10 @@ from moto import mock_aws
 
 from forecast_app import aws as cloud
 from forecast_app import config, storage
-from forecast_app.chat import retrieval
+from forecast_app.chat import providers, retrieval
 
 CLEARED = ("LLM_API_KEY", "LLM_API_MODEL", "LLM_API_BASE", "LLM_API_REASONING_EFFORT", "FORECAST_PROFILE",
-           "USE_BEDROCK", "LOCAL_FALLBACK", "CHAT_PROMPT", "QUEUE_URL", "CW_EXPORT", "MODEL_ROOT")
+           "USE_BEDROCK", "LOCAL_FALLBACK", "LOCAL_CHAT", "BEDROCK_RETRY_SECONDS", "CHAT_PROMPT", "QUEUE_URL", "CW_EXPORT", "MODEL_ROOT")
 
 
 @pytest.fixture(autouse=True)
@@ -20,6 +20,7 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setenv("FORECAST_DB", str(tmp_path / "test.sqlite"))
     monkeypatch.setenv("FORECAST_MODE", "local")
     retrieval.titan_index.cache_clear()
+    providers._unavailable.clear()
     yield
     cloud.client.cache_clear()
     retrieval.titan_index.cache_clear()
