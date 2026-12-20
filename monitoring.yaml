@@ -1,0 +1,33 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Parameters:
+  HostRole:
+    Type: String
+Resources:
+  ApplicationLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /forecast-lab/production
+      RetentionInDays: 7
+  ApiStream:
+    Type: AWS::Logs::LogStream
+    Properties:
+      LogGroupName: !Ref ApplicationLogs
+      LogStreamName: api
+  WorkerStream:
+    Type: AWS::Logs::LogStream
+    Properties:
+      LogGroupName: !Ref ApplicationLogs
+      LogStreamName: worker
+  AppendOnly:
+    Type: AWS::IAM::Policy
+    Properties:
+      Roles: [!Ref HostRole]
+      PolicyName: ForecastLabLogWriter
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: logs:PutLogEvents
+            Resource:
+              - !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:${ApplicationLogs}:log-stream:api'
+              - !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:${ApplicationLogs}:log-stream:worker'

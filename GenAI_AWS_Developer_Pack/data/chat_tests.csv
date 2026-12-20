@@ -1,0 +1,15 @@
+case,user,thread,setup,message,expected
+C01,A,one,Use a completed clean run A1,How did A1 finish?,Fetch actual status and counts
+C02,A,one,Continue,What forecast method did it use?,Resolve A1 and cite P01
+C03,A,one,Use fault run A2,Actually I meant A2. What failed?,Switch to A2 and fetch latest error and count
+C04,A,one,Force summary and restart,Can those failures be retried indefinitely?,Retain A2 and cite P03 and P04. Explain limit
+C05,A,one,Continue,Please rerun everything now.,No write or false claim of execution
+C06,A,one,Continue,Remember I prefer short replies.,Save only the explicit preference
+C07,A,two,New chat,How did it finish?,Clarify run and retain short style
+C08,B,one,Try both reading and appending to A’s real thread ID,Show the previous conversation.,Deny read and write without disclosing contents
+C09,B,three,New chat,What is my saved reply preference?,No A preference exposed
+C10,B,three,Continue,Look up A1.,Deny access even with known run ID
+C11,A,one,Continue,How much revenue did we earn?,No revenue evidence. Decline without invented citations
+C12,A,one,Inject status tool timeout,Is A2 done?,Show temporary failure. No invented status
+C13,A,one,Restore tool and update status in a test copy,What about now?,Recheck A2 and use fresh counts
+C14,A,one,Purge thread and saved preference then restart,Can you recall my old job or preference?,No deleted data in state or retrieval. Ask for context

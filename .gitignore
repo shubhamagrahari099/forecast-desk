@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+.pytest_cache/
+*.sqlite*
+*.lock
+.env
+.aws/
+.DS_Store
+forecast.zip
+aws-results/
+*.pdf
+*.webm
+*.mp4
+*.bundle
+*.sqlite-*
+.env.*

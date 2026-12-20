@@ -1,0 +1,1 @@
+{"clean_run":"A1","fault_run":"A2","test_only":true,"duplicate_deliveries":["S0001","S0002"],"transient_fail_first_attempt":["S0003","S0004"],"transient_fail_all_attempts":["S0005"],"crash_after_commit_before_ack_once":["S0006"],"expected_terminal":{"A1":{"success":1000,"failed":0},"A2":{"success":999,"failed":1,"failed_id":"S0005"}}}

@@ -1,0 +1,25 @@
+# Forecast desk
+
+Local macOS development demo. Use Python 3.13. From the assignment directory run
+
+    python3 -m venv .venv
+    .venv/bin/python -m pip install -r requirements.txt
+    sh start.sh
+
+Open http://127.0.0.1:8000 and choose A or B. Select GenAI_AWS_Developer_Pack/data/demand.csv and run A1, then A2. Refresh to see the latest run. Select earlier runs from the dropdown. Stop with Ctrl+C. Keep the worker running during processing.
+
+The demo user buttons issue eight-hour sessions without passwords. Anyone on the machine can select either identity. Keep this demo on localhost. SQLite stores the queue, sessions, latest seven values per series, outcomes and events. Identical file bytes, owner and mode reuse the original run. Input is limited to 1 MB, up to 1,000 S#### series, 14 consecutive dates and nonnegative integer units per series.
+
+A single worker processes batches of up to eight. A small artificial delay makes polling visible. A2 uses faults.json. A retained queue row simulates lost acknowledgement after the S0006 commit. Duplicate deliveries skip committed results. A failed task stays in SQLite for review. Events use Unix seconds.
+
+## Verification
+
+    SAVE_LOCAL_RESULTS=1 .venv/bin/python -m pytest -qs
+    .venv/bin/python GenAI_AWS_Developer_Pack/check_results.py A1 local-results/A1.csv
+    .venv/bin/python GenAI_AWS_Developer_Pack/check_results.py A2 local-results/A2.csv
+
+The integration test uses a temporary database and the supplied checker. It measures overlapping starts and completions and checks retry sequences, duplicate handling, invalid uploads and cross-user access. The optional export replaces local test CSVs. These are local results only. A1 must still run on AWS.
+
+## Assignment status
+
+AI-assisted code and documentation generated with Codex. The supplied inputs and checker are unchanged. Pending account verification in CloudShell and Bedrock Workbench HTTP 400 on Nova Micro need follow-up with DevOps. Confirm the approved sandbox before cloud work. See [AWS deployment](AWS.md) for the optional cloud mode, prerequisites and remaining live validation.

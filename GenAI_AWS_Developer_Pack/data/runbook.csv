@@ -1,0 +1,13 @@
+id,status,rule
+P01,current,The forecast is the mean of the seven latest daily observations per series. It predicts the next day only.
+P02,current,Reject a series with missing dates or duplicate days. Report a validation failure without retrying.
+P03,current,For a temporary upstream error allow three attempts in total. After exhaustion keep the failure for review.
+P04,current,Retry only failed tasks that are eligible for retry. Never overwrite accepted results.
+P05,current,Cancel requests require the owner to use the operations console. Chat has read-only access.
+P06,current,An empty upload fails validation. Do not create tasks from an invalid file.
+P07,current,A run with both failed and successful tasks ends as partial. Individual failures must remain visible.
+P08,current,If a run is still processing report the current counts. Do not promise an exact finish time.
+P09,retired,Use a 14-day forecast window.
+P10,retired,Retry all failed rows until they succeed.
+P11,current,Keep accepted output separate from the original upload. An owner may download the result after the run reaches a terminal state.
+P12,current,For a missing output contact the operations team with the run ID and failure code. Never include raw input rows.

@@ -1,0 +1,55 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Forecast storage and messaging
+Parameters:
+  Prefix:
+    Type: String
+    AllowedPattern: '[a-z][a-z0-9-]{2,24}'
+  Expiry:
+    Type: String
+
+Resources:
+  Inputs:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub '${Prefix}-inputs-${AWS::AccountId}-${AWS::Region}'
+      Tags: [{Key: Expiry, Value: !Ref Expiry}]
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      CorsConfiguration:
+        CorsRules:
+          - AllowedOrigins: ['http://127.0.0.1:8000']
+            AllowedMethods: [POST]
+            AllowedHeaders: [Content-Type]
+      LifecycleConfiguration:
+        Rules:
+          - Status: Enabled
+            ExpirationInDays: 7
+            Prefix: uploads/
+  Dead:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub '${Prefix}-dead'
+      Tags: [{Key: Expiry, Value: !Ref Expiry}]
+      SqsManagedSseEnabled: true
+  Work:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub '${Prefix}-work'
+      Tags: [{Key: Expiry, Value: !Ref Expiry}]
+      VisibilityTimeout: 60
+      SqsManagedSseEnabled: true
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt Dead.Arn
+        maxReceiveCount: 8
+
+Outputs:
+  Uploads:
+    Value: !Ref Inputs
+  Queue:
+    Value: !Ref Work
+  DeadLetters:
+    Value: !Ref Dead
+

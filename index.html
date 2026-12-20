@@ -1,0 +1,211 @@
+<!doctype html>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Forecast desk</title>
+<style>
+body{margin:6vh auto;padding:0 5%;max-width:880px;background:#f3f6fa;color:#18283c;font:16px/1.6 system-ui}
+header,section{background:white;border:1px solid #dce3ec;border-radius:16px;padding:24px;margin:16px 0}
+header,.row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
+h1,h2,p{margin:0 0 12px}small{color:#176753;font-weight:bold;letter-spacing:2px}
+button,select,input,a{font:inherit;padding:9px 12px;max-width:100%;border-radius:8px;box-sizing:border-box}
+button,a{border:none;background:#164fba;color:white;cursor:pointer;text-decoration:none}
+button:disabled{opacity:.5}select{border:1px solid #bccadc;color:inherit;background:white}
+progress{width:100%;height:22px;accent-color:#168568}#msg,#errors{color:#9b3917}
+#tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:8px;margin-top:18px}
+#tiles>div{background:#f2f6fc;color:#4c5c71;padding:12px;border-radius:10px;font-size:13px}
+#tiles strong{font-size:19px;color:#102e55}
+#traceDetail,#note{font-size:14px;overflow-wrap:anywhere;margin-top:14px}
+.spanRow{display:grid;grid-template-columns:155px 1fr 1fr;gap:10px;align-items:center;padding:6px 0;border-top:1px solid #e1e7ef}
+.track{background:#eef2f8;position:relative;overflow:hidden;border-radius:4px;height:9px}
+.bar{background:#157867;height:100%;position:absolute}.bad{background:#bb461c}
+pre{white-space:pre-wrap}summary{cursor:pointer;color:#164fba}
+@media(max-width:570px){.spanRow{grid-template-columns:1fr}}
+</style>
+<header><div><small>LOCAL DEMO · SQLITE</small><h1>Forecast desk</h1></div>
+<div><input id="pwd" hidden type="password" placeholder="Password"> User <button onclick="login('A')">A</button> <button onclick="login('B')">B</button></div></header>
+<p id="msg" role="status"></p>
+<main hidden>
+<section><h2>Next-day demand</h2><p>Choose demand.csv. Each forecast averages the last seven days.</p>
+<form class="row"><input type="file" required accept=".csv"><select id="mode" aria-label="Test mode"><option value="A1">A1 · Clean run</option><option value="A2">A2 · Simulate failures</option></select><button id="start">Start forecast</button></form>
+<div id="upload"></div></section>
+<section hidden id="panel"><div class="row"><h2 id="state"></h2><select id="runs" aria-label="Run history"></select></div>
+<progress></progress><p id="counts"></p><p id="errors"></p>
+<div id="links" hidden><a id="results">Download results</a> <a id="events">Worker log</a></div></section>
+<section id="chat" hidden><h2>Ask about the selected run</h2>
+<form id="ask"><input required maxlength="1000" placeholder="What failed?" id="question"><button>Ask assistant</button></form>
+<p style="white-space:pre-wrap" id="answer"></p></section>
+<section hidden id="obs">
+<div class="row"><h2>Observability</h2><span id="cw"></span><button id="refreshObs">Refresh</button></div>
+<div id="tiles"></div><p id="note"></p>
+<div class="row"><b>Request trace</b><select aria-label="Request trace" id="tracePick"></select></div>
+<div id="traceDetail"></div></section>
+</main>
+<script>
+const $=s=>document.querySelector(s)
+let timer,generation=0,config={}
+async function api(path,options){
+ const r=await fetch(path,options), data=await r.json()
+ if(!r.ok)throw Error(data.detail)
+ return data
+}
+function report(e){$('#msg').textContent=e.message}
+async function login(user){
+ try{await api('/login/'+user,{method:'POST',headers:{password:$('#pwd').value}});location.reload()}catch(e){report(e)}
+}
+async function historyList(id){
+ try{
+ const d=await api('/runs')
+ $('main').hidden=false
+ $('#msg').textContent='Signed in as demo user '+d.owner
+ $('#runs').replaceChildren(...d.runs.map(r=>new Option(r.mode+' · '+r.id,r.id)))
+ $('#panel').hidden=!d.runs.length
+ $('#chat').hidden=!config.chat||!d.runs.length
+ if(id)$('#runs').value=id
+ if(d.runs.length)poll()
+ }catch(e){report(e)}
+}
+function poll(){
+ $('#obs').hidden=true
+ $('#traceDetail').replaceChildren()
+ $('#tracePick').replaceChildren()
+ $('#answer').textContent=''
+ clearTimeout(timer)
+ const g=++generation,path='/runs/'+$('#runs').value
+ $('#links').hidden=true
+ let delay=400
+ async function update(){
+ try{
+ const d=await api(path)
+ if(g!==generation)return
+ $('#state').textContent=d.mode+' · '+d.status
+ $('progress').max=d.total
+ $('progress').value=d.success+d.failed
+ $('#counts').textContent=[d.success+' successful',d.failed+' failed',d.running+' running',d.pending+' pending',d.total+' total'].join(' · ')
+ $('#errors').textContent=d.errors.map(r=>r.sid+' — '+r.error+' after '+r.attempts+' attempts. Held for review.').join(' ')
+ if(d.status!=='processing'){
+ for(const k of ['results','events'])$('#'+k).href=path+'/'+k+'.csv'
+ $('#links').hidden=false; refreshObs()
+ return
+ }
+ }catch(e){report(e);return}
+ timer=setTimeout(update,delay);delay=Math.min(3000,delay*1.5)
+ }
+ update()
+ refreshObs()
+}
+$('#runs').onchange=poll
+$('form').onsubmit=async e=>{
+ e.preventDefault()
+ $('#start').disabled=true
+ $('#upload').textContent=config.aws?'Uploading to S3…':'Uploading to local server…'
+ try{
+ const file=$('input[type=file]').files[0]
+ let path='/runs?mode='+$('#mode').value
+ if(config.aws){
+   const ticket=await api('/uploads',{method:'POST'})
+   const form=new FormData()
+   for(const [key,value] of Object.entries(ticket.fields))form.append(key,value)
+   form.append('file',file)
+   const upload=await fetch(ticket.url,{method:'POST',body:form})
+   if(!upload.ok)throw Error('S3 upload rejected')
+   path+='&upload='+ticket.token
+   $('#upload').textContent=file.size+' bytes uploaded · validating…'
+ }
+ const r=await api(path,{method:'POST',body:config.aws?null:file})
+ $('#upload').textContent=file.size+' bytes received · '+(r.duplicate?'Existing run reopened':'Queued')
+ await historyList(r.id)
+ }catch(e){$('#upload').textContent=e.message}
+ finally{$('#start').disabled=false}
+}
+$('#ask').onsubmit=async e=>{
+ e.preventDefault()
+ const g=generation
+ $('#answer').textContent='Checking run and policies…'
+ try{
+ const r=await api('/runs/'+$('#runs').value+'/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:$('#question').value})})
+ if(g===generation)$('#answer').textContent=[r.answer,...(r.chat_model?[r.chat_model+' · Embeddings: '+r.embedding_model]:[]),...Object.entries(r.sources).map(([id,rule])=>id+' · '+rule)].join('\n')
+ }catch(e){if(g===generation)$('#answer').textContent=e.message}
+ finally{if(g===generation){$('#tracePick').replaceChildren();refreshObs()}}
+}
+let refreshTimer
+function element(parent,tag,text,cls){
+ const node=document.createElement(tag)
+ node.textContent=text
+ if(cls)node.className=cls
+ parent.append(node)
+ return node
+}
+function traceDetail(t){
+ const out=$('#traceDetail')
+ out.replaceChildren()
+ element(out,'b',t.route+' · HTTP '+t.http+' · '+t.ms+' ms')
+ element(out,'p','Request ID  '+t.request_id+' · '+(t.exported?'CloudWatch delivered':$('#cw').dataset.enabled==='true'?'Delivery pending':'Local only'))
+ for(const s of t.stages){
+  const row=element(out,'div','','spanRow')
+  element(row,'span',s.stage+' · '+s.ms+' ms')
+  const track=element(row,'div','','track')
+  const bar=element(track,'div','',s.outcome==='error'?'bar bad':'bar')
+  bar.style.width=Math.max(.6,100*s.ms/Math.max(t.ms,1))+'%'
+  bar.style.left=(100*s.offset_ms/Math.max(t.ms,1))+'%'
+  element(row,'span',[s.provider||s.model,s.error,s.ids?.join(', '),s.state].filter(Boolean).join(' · '))
+ }
+ element(out,'p','Citations  '+(t.citations?.join(', ')||'—'))
+ const details=element(out,'details','')
+ element(details,'summary','View trace JSON')
+ element(details,'pre',JSON.stringify(t,null,2))
+}
+async function refreshObs(){
+ clearTimeout(refreshTimer)
+ const run=$('#runs').value,g=generation
+ if(!run)return
+ try{
+  const data=await api('/runs/'+run+'/observability')
+  if(g!==generation)return
+  const traces=data.traces,chats=traces.filter(t=>t.route.endsWith('/chat'))
+  $('#cw').textContent=data.cloudwatch?'CloudWatch · '+traces.filter(t=>!t.exported).length+' pending':'Local traces'
+  $('#cw').dataset.enabled=String(data.cloudwatch)
+  $('#obs').hidden=false
+  const tiles=$('#tiles')
+  tiles.replaceChildren()
+  function tile(name,value){
+   const block=element(tiles,'div','')
+   element(block,'div',name)
+   element(block,'strong',String(value))
+  }
+  function mean(name){
+   const spans=chats.flatMap(t=>t.stages.filter(s=>s.stage===name))
+   return spans.length?Math.round(spans.reduce((n,s)=>n+s.ms,0)/spans.length)+' ms':'—'
+  }
+  function sum(key){return chats.reduce((n,t)=>n+(t.tokens[key]||0),0)}
+  tile('Peak workers',data.peak+' / 8')
+  tile('Retries',data.retries)
+  tile('Duplicates skipped',data.duplicates)
+  tile('Chat requests',chats.length)
+  tile('Avg. status tool',mean('tool.status'))
+  tile('Avg. retrieval',mean('retrieval'))
+  tile('Avg. model stage',mean('llm'))
+  tile('Chat errors',chats.filter(t=>t.http>=400).length)
+  tile('Fallback requests',chats.filter(t=>t.stages.some(s=>s.stage.startsWith('fallback.'))).length)
+  tile('Bedrock in / out',sum('input')+' / '+sum('output'))
+  tile('Titan tokens',sum('embedding'))
+  tile('Local input / embedding',sum('local_input')+' / '+sum('local_embedding'))
+  tile('Est. Bedrock USD','$'+chats.reduce((n,t)=>n+t.usd,0).toFixed(8))
+  $('#note').textContent='Task counts cover this run. Chat metrics cover its latest 200 API requests. Estimates exclude infrastructure.'+
+   (chats.some(t=>t.incomplete)?' Partial estimate — failed or unpriced calls excluded.':'')+
+   (data.origin?' Worker correlation ID '+data.origin:'')
+  const select=$('#tracePick'),previous=select.value
+  const ordered=[...chats,...traces.filter(t=>!t.route.endsWith('/chat'))]
+  select.replaceChildren(...ordered.map(t=>new Option(new Date(t.ts*1000).toLocaleTimeString()+' · '+t.route.split('/').pop()+' · '+t.http+' · '+t.request_id.slice(0,8),t.request_id)))
+  if(ordered.some(t=>t.request_id===previous))select.value=previous
+  select.onchange=()=>traceDetail(ordered.find(t=>t.request_id===select.value))
+  if(ordered.length)select.onchange()
+  if(data.cloudwatch&&traces.some(t=>!t.exported)&&!document.hidden)refreshTimer=setTimeout(refreshObs,6000)
+ }catch(e){if(g===generation)$('#note').textContent=e.message}
+}
+$('#refreshObs').onclick=refreshObs
+
+api('/config').then(c=>{
+ config=c
+ if(c.aws){$('small').textContent='AWS · S3 / SQS';$('#pwd').hidden=false}
+ historyList()
+}).catch(report)
+</script>
