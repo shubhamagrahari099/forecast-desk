@@ -1,7 +1,8 @@
 """Isolated local models used when Bedrock is unavailable. No network access or AWS calls.
 
 chat:  Qwen2.5-1.5B-Instruct (Apache-2.0, GGUF Q4_K_M) via llama.cpp, JSON-schema constrained.
-embed: bge-small-en-v1.5 (MIT, GGUF Q8_0) via llama.cpp; Potion 2M if that file is missing.
+embed: bge-small-en-v1.5 (MIT, quantized ONNX) via onnxruntime, so it also runs on a t3.micro;
+       Potion 2M if those files are missing.
 The SmolLM2 classifier remains only as the last-resort guided path."""
 from pathlib import Path
 import json
@@ -13,7 +14,8 @@ root = Path(os.environ.get("MODEL_ROOT","/opt/forecast-models"))
 
 # LOCAL_CHAT_MODEL swaps the chat GGUF (e.g. a larger model on a bigger host); its label follows the file.
 CHAT_FILE = os.environ.get("LOCAL_CHAT_MODEL", "qwen-chat.gguf")
-EMBED_FILE = "bge-embed.gguf"
+EMBED_FILE = "bge-embed.onnx"
+EMBED_TOKENIZER = "bge-tokenizer.json"
 CHAT_NAME = ("Qwen2.5-1.5B-Instruct" if CHAT_FILE == "qwen-chat.gguf" else Path(CHAT_FILE).stem) + " (local)"
 EMBED_NAME = "bge-small-en-v1.5 (local)"
 
@@ -25,13 +27,24 @@ def llama(name, **kw):
 
 
 def embed(texts):
-    if (root / EMBED_FILE).exists():
+    if (root / EMBED_FILE).exists() and (root / EMBED_TOKENIZER).exists():
         import numpy as np
-        model = llama(EMBED_FILE, embedding=True, n_ctx=512, n_gpu_layers=-1)
+        import onnxruntime as ort
+        from tokenizers import Tokenizer
+        opts = ort.SessionOptions()
+        opts.intra_op_num_threads = opts.inter_op_num_threads = 1
+        model = ort.InferenceSession(str(root / EMBED_FILE), opts, providers=["CPUExecutionProvider"])
+        tok = Tokenizer.from_file(str(root / EMBED_TOKENIZER))
+        tok.enable_truncation(512)
+        names = {i.name for i in model.get_inputs()}
         result, count = [], 0
         for text in texts:
-            count += len(model.tokenize(text.encode()))
-            vector = np.asarray(model.embed(text), dtype=np.float32)
+            ids = np.array([tok.encode(text).ids], dtype=np.int64)
+            count += ids.size
+            feed = {"input_ids": ids, "attention_mask": np.ones_like(ids)}
+            if "token_type_ids" in names:
+                feed["token_type_ids"] = np.zeros_like(ids)
+            vector = model.run(None, feed)[0][0, 0].astype(np.float32)   # CLS pooling, as bge specifies
             result.append((vector / max(float(np.linalg.norm(vector)), 1e-9)).tolist())
         return dict(value=result, tokens=count, model=EMBED_NAME)
     return potion(texts)

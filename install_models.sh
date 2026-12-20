@@ -13,11 +13,18 @@ for f in model.safetensors tokenizer.json; do
  curl --retry 2 -fsSL "https://huggingface.co/minishlab/potion-base-2M/resolve/389b9f64be5aa4ae7a6bc6fe95ef20ce485ae5da/$f" -o "$f"
 done
 echo 'f95ffde02ad06f63ae38eb9d400038cd5ccaf8411ec3cb650c6025113f96cbb8  model.safetensors' | sha256sum -c -
-# Open-source chat and embedding models used when Bedrock is unavailable (labelled in every reply).
-# Qwen2.5-1.5B-Instruct (Apache-2.0), bge-small-en-v1.5 (MIT). Needs about 2 GB RAM: not for t3.micro.
+check() { command -v sha256sum >/dev/null && sha256sum -c - || shasum -a 256 -c -; }
+# bge-small-en-v1.5 embeddings (MIT, quantized ONNX). Runs on onnxruntime, fine on a t3.micro.
+bge=https://huggingface.co/Xenova/bge-small-en-v1.5/resolve/ea104dacec62c0de699686887e3f920caeb4f3e3
+curl --retry 2 -fsSL "$bge/onnx/model_quantized.onnx" -o bge-embed.onnx
+curl --retry 2 -fsSL "$bge/tokenizer.json" -o bge-tokenizer.json
+printf '%s  bge-embed.onnx\n%s  bge-tokenizer.json\n' \
+  6c9c6101a956d62dfb5e7190c538226c0c5bb9cb27b651234b6df063ee7dbfe4 \
+  d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66 | check
+# Optional on-host chat model: Qwen2.5-1.5B-Instruct (Apache-2.0) via llama.cpp. Needs about 2 GB RAM
+# and a compiler. Skip on a t3.micro with SKIP_LOCAL_LLM=1 and use the external chat API instead.
 if [ "${SKIP_LOCAL_LLM:-0}" != "1" ]; then
-  CMAKE_ARGS="${CMAKE_ARGS:-}" runtime/bin/pip install -q "llama-cpp-python==0.3.16"
+  runtime/bin/pip install -q "llama-cpp-python==0.3.16"
   curl --retry 2 -fsSL "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/91cad51170dc346986eccefdc2dd33a9da36ead9/qwen2.5-1.5b-instruct-q4_k_m.gguf" -o qwen-chat.gguf
-  curl --retry 2 -fsSL "https://huggingface.co/CompendiumLabs/bge-small-en-v1.5-gguf/resolve/d32f8c040ea3b516330eeb75b72bcc2d3a780ab7/bge-small-en-v1.5-q8_0.gguf" -o bge-embed.gguf
-  printf '%s  qwen-chat.gguf\n%s  bge-embed.gguf\n' 6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e ec38e8da142596baa913124ae50550de284b6916bf59577ef2f0cb9660c2f514 | { command -v sha256sum >/dev/null && sha256sum -c - || shasum -a 256 -c -; }
+  echo '6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e  qwen-chat.gguf' | check
 fi

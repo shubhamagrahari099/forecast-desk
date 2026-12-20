@@ -91,14 +91,23 @@ To smoke-test a revision manually, open the tunnel (`bash open-host.sh`) and che
 | Order | Chat | Embeddings |
 | --- | --- | --- |
 | 1 | Amazon Nova Micro (Bedrock Converse) | Titan Text Embeddings V2 (Bedrock) |
-| 2, on SDK error | Qwen2.5-1.5B-Instruct, local, Apache-2.0, via llama.cpp | bge-small-en-v1.5, local, MIT, via llama.cpp |
-| 3, last resort | SmolLM2-135M intent pick plus templated reply | Potion 2M |
+| 2, on Bedrock SDK error | xAI Grok via its OpenAI-compatible API, when `LLM_API_KEY` and `LLM_API_MODEL` are set | bge-small-en-v1.5, local ONNX (MIT), about 34 MB, fine on t3.micro |
+| 3 | Qwen2.5-1.5B-Instruct, local, Apache-2.0, via llama.cpp (Mac or ≥4 GB host only) | Potion 2M |
+| 4, last resort | SmolLM2-135M intent pick plus templated reply | — |
 
-The local LLM gets the v2 system prompt plus a short small-model addendum, labelled `v2-local` in every reply. Its output is limited by a JSON schema to `answer` plus citations drawn from the retrieved IDs. Code then checks it the same way as Nova's: citations must be current and retrieved, required IDs must be present, and the revenue and write guards apply. One extra check applies to the local model: every number in its answer must appear in the status tool output, the rules or the question, and status answers must include the real success count. If any check fails, the guided reply is used and the trace records `local_rejected`. In the C01–C14 run, Qwen answered C02, C11 and C13. Its answers to C01 (missing counts), C03 (irrelevant citations) and C04 (contradicted P03, missing P04) were rejected. `LOCAL_CHAT_MODEL` selects a different GGUF file, for example a 3–4B model, on a bigger host. The models need about 2 GB of RAM, which is more than the t3.micro host has.
+- **Grok.** The API receives the v2 system prompt and the same JSON payload as Nova: question, run status, retrieved rules, recent turns. It must answer in a strict JSON schema whose citations are limited to the retrieved IDs.
+- **Qwen.** It receives v2 plus a small-model addendum, labelled `v2-local`.
+- **Checks.** Every non-Bedrock answer is checked the same way. Citations must be current and retrieved, required IDs must be present, and every number must come from the status tool, the rules or the question. Status answers must include the real counts. The revenue and write guards still apply.
+- **Fallback and labels.** If an answer fails a check, the next model in the chain answers, and the trace records `fallback_rejected`. Each reply names its model and prompt version.
+- **Tokens.** Grok tokens are recorded as `api_input`/`api_output` and are not priced at Bedrock rates.
+- **Review drafts.** Grok also drafts the A2 review recommendation, chosen from the fixed action list by schema.
+- **Data and approval.** What leaves AWS is the synthetic assignment data: the question, counts, failed series IDs and runbook text. External API use needs DevOps approval.
+- **Earlier evidence.** In the C01–C14 run without Grok, Qwen answered C02, C11 and C13, and its answers to C01, C03 and C04 were rejected.
 
 ## Known limitations
 
 - **No Bedrock answers yet.** The account's Bedrock quotas are 0, so every chat outcome came from labelled local models (see above). These are not Bedrock evidence, and local tokens are recorded but not priced. Token cost uses mock usage and approved Sydney rates.
+- **Grok has not been exercised against the live API in this repo.** Its tests mock the HTTP response. Run the C01–C14 harness once with a real key and save the output.
 - **The local 1.5B model can be fluent and wrong.** In one run it said failures "can be retried indefinitely". The required-citation check caught it, but checks prove that citations are present and current, not that the answer is semantically correct.
 - **A2 ran with a Mac worker** against live S3 and SQS (the data stack), not on EC2. The brief allows a local fault harness.
 - **SQLite on one EBS volume.** A reboot keeps the data, but replacing the instance loses it. One worker replica. The eight-slot cap only holds within one process (see ARCHITECTURE.md for scaling).

@@ -14,9 +14,11 @@ A single worker processes batches of up to eight. A small artificial delay makes
 
 ## Chat on the Mac
 
+    export LLM_API_KEY=...        # optional: xAI Grok as the chat fallback
+    export LLM_API_MODEL=...      # model ID from the xAI console
     bash start-demo.sh
 
-This runs local mode with AWS credentials disabled. Chat uses the open-source local models when they are present in .models: Qwen2.5-1.5B-Instruct for answers and bge-small-en-v1.5 for retrieval. Without them it falls back to SmolLM2 guided replies. Each reply names the models it used. install_models.sh installs them (set SKIP_LOCAL_LLM=1 to skip; needs about 2 GB RAM).
+This runs local mode with AWS credentials disabled, so Bedrock is skipped. Chat then tries Grok (if configured), then the local Qwen2.5-1.5B model, then SmolLM2 guided replies. Retrieval uses the local bge-small ONNX model. Each reply names the models it used. install_models.sh installs the local models (SKIP_LOCAL_LLM=1 skips Qwen).
 
 ## Verification
 

@@ -56,6 +56,21 @@ For approved chat testing, run the following inside the private EC2 session. The
 
 After both pass and model use is approved, edit ENABLE_CHAT to 1 using sudoedit /etc/forecast.env and restart forecast-api. Refresh the dashboard. Chat reads the selected run and three recent turns and retrieves three current rules by local vector similarity. The first question embeds all current rules. Restart after runbook changes. A model error or invalid citation returns a recoverable error. The model has no mutation tools. Citation membership does not prove semantic correctness. Chat threads, the saved preference, C01–C14 and human review are implemented; see SUBMISSION.md for outcomes and the Bedrock blocker.
 
+## Chat fallback when Bedrock is blocked
+
+The host can answer chat through an external OpenAI-compatible API (xAI Grok by default) and retrieve rules with a local bge-small ONNX model. Neither needs more memory than a t3.micro has. Get DevOps approval for the external API first. In the private SSM shell:
+
+    cd /opt/forecast
+    sudo SKIP_LOCAL_LLM=1 MODEL_ROOT=/opt/forecast-models bash install_models.sh
+    sudoedit /etc/forecast.env      # add the lines below; keep the file root-only
+
+    LOCAL_FALLBACK=1
+    LLM_API_KEY=<key from the xAI console, never committed or pasted into chat>
+    LLM_API_MODEL=<model ID from the xAI console models page>
+    # LLM_API_BASE=https://api.x.ai/v1   (default)
+
+Then deploy the revision with `release.py stage` and `release.py deploy` from the Mac, which runs C01–C14 on a disposable copy first, or restart forecast-api after copying the files. Outbound HTTPS to api.x.ai uses the security group's default egress. The key appears only in the Authorization header, never in logs, traces or CloudWatch.
+
 ## Operations
 
 GitHub Actions runs tests and packaging on push and pull request once committed to a private GitHub repository. No automatic AWS deployment. Keep the prior archive and digest. User data runs on first boot only. For revisions, back up SQLite and deploy the verified archive through SSM with services stopped, keeping the previous code for rollback. Updating only user data does not reinstall the app.

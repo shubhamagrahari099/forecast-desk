@@ -60,9 +60,12 @@ def usage(kind, n, model, local=False):
     if not isinstance(n,int) or n<0:
         t["incomplete"]=True
         return
-    key=("local_" if local else "")+kind
+    # local=True: on-host models; local="api": external API. Neither is priced at Bedrock rates.
+    key=(local+"_" if isinstance(local,str) else "local_" if local else "")+kind
     t["tokens"][key]=t["tokens"].get(key,0)+n
     if local:
+        if isinstance(local,str):
+            t["external_model"]=model
         return
     expected=models["embedding" if kind=="embedding" else "input"]
     override=os.getenv("USD_PER_MILLION_"+kind.upper())

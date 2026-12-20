@@ -85,6 +85,51 @@ def local_llm():
                                        os.environ.get("LOCAL_CHAT_MODEL","qwen-chat.gguf")))
 
 
+def api_configured():
+    """External chat API (OpenAI-compatible; xAI Grok by default). Off unless key and model are set."""
+    return bool(os.getenv("LLM_API_KEY") and os.getenv("LLM_API_MODEL"))
+
+
+def api_label():
+    base = os.getenv("LLM_API_BASE","https://api.x.ai/v1")
+    host = re.sub(r"^https?://([^/]+).*$",r"\1",base)
+    return os.environ["LLM_API_MODEL"]+(" (xAI API)" if host.endswith("x.ai") else f" ({host})")
+
+
+def reply_schema(citations):
+    cites = ({"type":"array","items":{"type":"string","enum":citations}} if citations
+             else {"type":"array","maxItems":0,"items":{"type":"string"}})
+    return {"type":"object","required":["answer","citations"],"additionalProperties":False,
+            "properties":{"answer":{"type":"string"},"citations":cites}}
+
+
+def api_chat(system, user, schema, max_tokens=350):
+    """One schema-constrained chat completion. The key is sent only in the header and never logged."""
+    import requests
+    model = os.environ["LLM_API_MODEL"]
+    base = os.getenv("LLM_API_BASE","https://api.x.ai/v1").rstrip("/")
+    with obs.stage("api.chat",model=model) as span:
+        try:
+            response = requests.post(
+                base+"/chat/completions", timeout=float(os.getenv("LLM_API_TIMEOUT","20")),
+                headers={"Authorization":"Bearer "+os.environ["LLM_API_KEY"]},
+                json=dict(model=model,temperature=0,max_tokens=max_tokens,
+                          messages=[{"role":"system","content":system},{"role":"user","content":user}],
+                          response_format={"type":"json_schema",
+                                           "json_schema":{"name":"reply","strict":True,"schema":schema}}))
+            span.update(http=response.status_code)
+            response.raise_for_status()
+            data = response.json()
+            usage = data.get("usage") or {}
+            obs.usage("input",usage.get("prompt_tokens"),model,"api")
+            obs.usage("output",usage.get("completion_tokens"),model,"api")
+            return json.loads(data["choices"][0]["message"]["content"]), api_label()
+        except (requests.RequestException,ValueError,KeyError,IndexError,TypeError) as exc:
+            span.update(outcome="error",error=type(exc).__name__)
+            obs.bind(incomplete=True)
+            raise ValueError("External API unavailable ("+type(exc).__name__+")") from None
+
+
 def primary_or_local(primary, fallback, name=None):
     """Bedrock first. On an SDK error use the local fallback; with name=None it returns (value, model)."""
     try:
@@ -219,20 +264,34 @@ def ask(user,run,question,info,context):
         lines.append("Reply style: one short sentence." if context.get("short") else "Reply style: brief and plain.")
         return "\n".join(lines)
 
+    used = {"prompt":None}
+
+    def accept(value, source):
+        ok_citations = checked(value)
+        if ok_citations and grounded_numbers(value["answer"]):
+            return True
+        reason = "citations" if not ok_citations else "numbers"
+        obs.bind(fallback_rejected=f"{source}:{reason}")
+        logging.warning("%s reply failed %s check (cited %s, retrieved %s), trying next model",
+                        source, reason, value.get("citations"), list(retrieved))
+        return False
+
     def open_model():
-        # Open-source model with the v2 prompt plus a small-model addendum; same validation as Nova.
+        # Bedrock failed. External API, then on-host model, then guided reply; all validated like Nova.
+        if api_configured():
+            try:
+                value, label = api_chat(SYSTEM, json.dumps(payload), reply_schema(list(retrieved)))
+                if accept(value, "API"):
+                    used["prompt"] = "v2"
+                    return (value,retrieved), label
+            except ValueError as exc:
+                logging.warning("%s, trying local model", exc)
         if local_llm():
             try:
                 result = local(generate=as_text(),system=SYSTEM+LOCAL_HINTS,citations=list(retrieved))
-                value = result["value"]
-                ok_citations = checked(value)
-                ok_numbers = ok_citations and grounded_numbers(value["answer"])
-                if ok_numbers:
-                    return (value,retrieved), result["model"]
-                reason = "citations" if not ok_citations else "numbers"
-                obs.bind(local_rejected=reason)
-                logging.warning("Local model reply failed %s check (cited %s, retrieved %s), using guided reply",
-                                reason, value.get("citations"), list(retrieved))
+                if accept(result["value"], "Local model"):
+                    used["prompt"] = LOCAL_PROMPT
+                    return (result["value"],retrieved), result["model"]
             except ValueError:
                 logging.warning("Local model unavailable, using guided reply")
         return grounded_reply(question,info,rules), GUIDED
@@ -254,8 +313,8 @@ def ask(user,run,question,info,context):
     obs.bind(citations=ids)
     reply = {"answer":answer,"sources":{i:sources[i] for i in ids},
              "chat_model":chat_provider,"embedding_model":embed_provider}
-    if chat_provider not in ("Bedrock",GUIDED):
-        reply["prompt"] = LOCAL_PROMPT
+    if used["prompt"]:
+        reply["prompt"] = used["prompt"]
     return reply
 
 
@@ -272,6 +331,14 @@ def recommend(evidence,actions):
         return response["output"]["message"]["content"][0]["text"].strip()
 
     def guided():
+        if api_configured():
+            try:
+                schema = {"type":"object","required":["recommendation"],"additionalProperties":False,
+                          "properties":{"recommendation":{"type":"string","enum":list(actions)}}}
+                value, label = api_chat(REVIEW, json.dumps(dict(evidence,actions=actions)), schema, 80)
+                return value["recommendation"], label
+            except (ValueError,KeyError,TypeError) as exc:
+                logging.warning("%s, trying local model", exc)
         if local_llm():
             try:
                 result=local(choose=dict(evidence),system=REVIEW,actions=list(actions))
