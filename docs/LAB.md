@@ -8,7 +8,7 @@ Once scripts/live.py test finishes, keep live.sqlite in place. Stop any existing
 
     bash start-aws.sh
 
-Choose two temporary ASCII demo passwords at the prompts. Open http://127.0.0.1:8000 and log in as A. The dashboard uses forecast-lab-data. The two test jobs are in user A's history. Uploading identical bytes with the same mode reopens that run. Use B to test a fresh job. Ctrl+C stops the local processes. The Mac stores session tokens and results locally. The passwords apply only during this launch. Existing sessions last up to eight hours.
+Choose two temporary ASCII demo passwords at the prompts. Open http://127.0.0.1:8000 and log in as A. The dashboard uses forecast-lab-data. The two test jobs are in user A's history. Uploading identical bytes with the same mode reopens that run. Use B to test a fresh job. Chat is on: Bedrock is skipped and the external API configured in `.env` answers, then the local models (set USE_BEDROCK=1 once the quota is raised, or ENABLE_CHAT=0 to hide chat). Ctrl+C stops the local processes. The Mac stores session tokens and results locally. The passwords apply only during this launch. Existing sessions last up to eight hours.
 
 The command below exercises the same Mac API with TestClient, real S3 form POST and live SQS. Run only with the Mac worker stopped. It writes to aws-results and reuses existing runs.
 
