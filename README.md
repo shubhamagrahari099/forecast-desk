@@ -1,38 +1,93 @@
 # Forecast desk
 
-Local macOS development demo. Use Python 3.13. From the assignment directory run
+A forecast operations desk: users A and B upload a demand CSV, a worker forecasts every series with at most
+eight tasks in flight, and a read-only chat assistant answers questions about the runs with cited policies.
+The same code runs on a Mac and on the EC2 lab host; only the environment differs.
+
+## Run it on a Mac
+
+Use Python 3.13. From the repository root:
 
     python3 -m venv .venv
     .venv/bin/python -m pip install -r requirements.txt
-    sh start.sh
+    ./start.sh                     # API + worker, profile config/local.env
 
-Open http://127.0.0.1:8000 and choose A or B. Select GenAI_AWS_Developer_Pack/data/demand.csv and run A1, then A2. Refresh to see the latest run. Select earlier runs from the dropdown. Stop with Ctrl+C. Keep the worker running during processing.
+Open http://127.0.0.1:8000, choose A or B, select `GenAI_AWS_Developer_Pack/data/demand.csv` and run A1, then A2.
+Stop with Ctrl+C.
 
-The demo user buttons issue eight-hour sessions without passwords. Anyone on the machine can select either identity. Keep this demo on localhost. SQLite stores the queue, sessions, latest seven values per series, outcomes and events. Identical file bytes, owner and mode reuse the original run. Input is limited to 1 MB, up to 1,000 S#### series, 14 consecutive dates and nonnegative integer units per series.
+The demo user buttons issue eight-hour sessions without passwords, so anyone on the machine can pick either
+identity. Keep the demo on localhost. SQLite stores the queue, sessions, latest seven values per series, outcomes,
+events, chat threads, reviews and traces. Identical file bytes, owner and mode reuse the original run. Input is
+limited to 1 MB, up to 1,000 S#### series, 14 consecutive dates and nonnegative integer units per series.
 
-A single worker processes batches of up to eight. A small artificial delay makes polling visible. A2 uses faults.json. A retained queue row simulates lost acknowledgement after the S0006 commit. Duplicate deliveries skip committed results. A failed task stays in SQLite for review. Events use Unix seconds.
+### Chat models
 
-## Chat on the Mac
+`config/local.env` skips Bedrock (no AWS calls from a laptop). Chat then tries, in order:
 
-    export LLM_API_BASE=https://api.groq.com/openai/v1   # Groq (default base is xAI)
-    export LLM_API_MODEL=openai/gpt-oss-120b
-    export LLM_API_REASONING_EFFORT=low
-    read -rs LLM_API_KEY && export LLM_API_KEY             # paste the key; it is not echoed
-    bash start-demo.sh
+1. an external OpenAI-compatible API, if configured (Groq `openai/gpt-oss-120b` is tested),
+2. Qwen2.5-1.5B-Instruct on this machine,
+3. SmolLM2 guided replies.
 
-This runs local mode with AWS credentials disabled, so Bedrock is skipped. Chat then tries the external API (if configured), then the local Qwen2.5-1.5B model, then SmolLM2 guided replies. Retrieval uses the local bge-small ONNX model. Each reply names the models it used. install_models.sh installs the local models (SKIP_LOCAL_LLM=1 skips Qwen).
+Retrieval uses the local bge-small ONNX embeddings. Each reply names the models and prompt version it used, and
+every reply passes the same citation and number checks whatever model wrote it.
+
+To use the external API, put its settings in a `.env` file at the repository root. The file is gitignored and
+`start.sh` reads it automatically. Never paste a key into chat, screenshots or git.
+
+    LLM_API_BASE=https://api.groq.com/openai/v1
+    LLM_API_MODEL=openai/gpt-oss-120b
+    LLM_API_REASONING_EFFORT=low
+    LLM_API_KEY=<your key>
+
+Install the local models once with `MODEL_ROOT=$PWD/.models bash deploy/install_models.sh`. Add `SKIP_LOCAL_LLM=1`
+to skip the 1 GB Qwen download.
+
+## Profiles
+
+| Where | How | Settings |
+|---|---|---|
+| Mac demo | `./start.sh` | `config/local.env` plus `.env` |
+| Mac against the AWS data stack | `./start-aws.sh` | `scripts/live.py` reads the stack outputs |
+| EC2 host | systemd runs `python forecast.py` and `uvicorn app:app` | `/etc/forecast.env` (template: `config/aws.env.example`) |
+
+Variables already in the environment always win over profile files. A new profile is a file
+`config/<name>.env`, started with `./start.sh <name>`.
+
+## Layout
+
+    app.py, forecast.py     entry points (API, worker); unchanged for the EC2 systemd units
+    forecast_app/           the application
+      config.py             every setting, read from the environment
+      api.py                FastAPI app; routers in auth.py, runs.py, threads.py, review.py
+      pipeline.py           CSV parsing and the forecast task;  worker.py  the 8-slot worker
+      aws.py                S3 presigned upload, SQS outbox, consumer and visibility heartbeat
+      storage.py            SQLite schema;  telemetry.py  traces, cost and CloudWatch export
+      chat/                 assistant.py (orchestration), providers.py (Bedrock, external API, local),
+                            retrieval.py, guards.py, guided.py, prompts.py, local_models.py
+    tests/                  pytest suite (python -m pytest -q)
+    scripts/                acceptance.py (C01-C14), prompt_compare.py, report.py, timeout_demo.py,
+                            check_access.py, live.py
+    deploy/                 CloudFormation templates, package_app.py, release.py, CI buildspec, host checks
+    docs/                   ARCHITECTURE.md, AWS.md, LAB.md, SUBMISSION.md
+    evidence/               saved results and reports
 
 ## Verification
 
-    SAVE_LOCAL_RESULTS=1 .venv/bin/python -m pytest -qs
-    .venv/bin/python GenAI_AWS_Developer_Pack/check_results.py A1 local-results/A1.csv
-    .venv/bin/python GenAI_AWS_Developer_Pack/check_results.py A2 local-results/A2.csv
+    .venv/bin/python -m pytest -q
+    FORECAST_PROFILE=local PASSWORD_A=x PASSWORD_B=y .venv/bin/python scripts/acceptance.py   # C01-C14 on a DB copy
+    .venv/bin/python scripts/report.py --check
 
-The integration test uses a temporary database and the supplied checker. It measures overlapping starts and completions and checks retry sequences, duplicate handling, invalid uploads and cross-user access. The optional export replaces local test CSVs. These are local results only. A1 must still run on AWS.
+The integration tests use temporary databases and the supplied checker. They measure overlapping starts and
+completions, and check retry sequences, duplicate handling, invalid uploads and cross-user access. The tests
+never read `.env`. `SAVE_LOCAL_RESULTS=1` copies the test CSVs to local-results/. These are local results only:
+A1 must still run on AWS.
 
 ## Assignment status
 
-See [SUBMISSION.md](SUBMISSION.md) for the evidence index, results, known limitations and rollback point, and [ARCHITECTURE.md](ARCHITECTURE.md) for the diagram. `python report.py --check` recomputes peak concurrency, attempts, reconciliation and the prompt comparison from evidence/.
+See [docs/SUBMISSION.md](docs/SUBMISSION.md) for the evidence index, results, known limitations and rollback
+point, [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the diagram and [docs/AWS.md](docs/AWS.md) for the cloud
+deployment.
 
-
-AI-assisted code and documentation generated with Codex. The supplied inputs and checker are unchanged. Pending account verification in CloudShell and Bedrock Workbench HTTP 400 on Nova Micro need follow-up with DevOps. Confirm the approved sandbox before cloud work. See [AWS deployment](AWS.md) for the optional cloud mode, prerequisites and remaining live validation.
+AI-assisted code and documentation (Codex, Claude Code). The supplied inputs and checker are unchanged. Bedrock
+on-demand quotas for Nova Micro and Titan V2 are 0 in the sandbox account; the DevOps follow-up is pending.
+Confirm the approved sandbox before cloud work.
