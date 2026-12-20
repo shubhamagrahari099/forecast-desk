@@ -93,7 +93,8 @@ def api_configured():
 def api_label():
     base = os.getenv("LLM_API_BASE","https://api.x.ai/v1")
     host = re.sub(r"^https?://([^/]+).*$",r"\1",base)
-    return os.environ["LLM_API_MODEL"]+(" (xAI API)" if host.endswith("x.ai") else f" ({host})")
+    names = {"api.x.ai":"xAI API","api.groq.com":"Groq API"}
+    return os.environ["LLM_API_MODEL"]+f" ({names.get(host,host)})"
 
 
 def reply_schema(citations):
@@ -103,27 +104,49 @@ def reply_schema(citations):
             "properties":{"answer":{"type":"string"},"citations":cites}}
 
 
-def api_chat(system, user, schema, max_tokens=350):
-    """One schema-constrained chat completion. The key is sent only in the header and never logged."""
+def parse_json(text):
+    """Accept a bare JSON object or one wrapped in a Markdown code fence."""
+    text = text.strip()
+    fenced = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", text, re.S)
+    return json.loads(fenced.group(1) if fenced else text)
+
+
+def api_chat(system, user, schema, max_tokens=None):
+    """One schema-constrained chat completion on an OpenAI-compatible API (xAI, Groq, ...).
+
+    Strict json_schema first; if the provider rejects it (HTTP 400) retry once in json_object mode
+    with the schema stated in the prompt. Callers validate the result either way.
+    The key is sent only in the Authorization header and never logged."""
     import requests
     model = os.environ["LLM_API_MODEL"]
     base = os.getenv("LLM_API_BASE","https://api.x.ai/v1").rstrip("/")
+    # Reasoning models (e.g. gpt-oss) spend completion tokens before the answer.
+    limit = max_tokens or int(os.getenv("LLM_API_MAX_TOKENS","1024"))
+    strict = {"type":"json_schema","json_schema":{"name":"reply","strict":True,"schema":schema}}
+    loose = {"type":"json_object"}
     with obs.stage("api.chat",model=model) as span:
         try:
-            response = requests.post(
-                base+"/chat/completions", timeout=float(os.getenv("LLM_API_TIMEOUT","20")),
-                headers={"Authorization":"Bearer "+os.environ["LLM_API_KEY"]},
-                json=dict(model=model,temperature=0,max_tokens=max_tokens,
-                          messages=[{"role":"system","content":system},{"role":"user","content":user}],
-                          response_format={"type":"json_schema",
-                                           "json_schema":{"name":"reply","strict":True,"schema":schema}}))
-            span.update(http=response.status_code)
-            response.raise_for_status()
+            for attempt, fmt in enumerate((strict, loose)):
+                prompt = system if fmt is strict else (
+                    system+"\nReturn only a JSON object matching this JSON schema: "+json.dumps(schema))
+                body = dict(model=model,temperature=0,max_completion_tokens=limit,response_format=fmt,
+                            messages=[{"role":"system","content":prompt},{"role":"user","content":user}])
+                if os.getenv("LLM_API_REASONING_EFFORT"):
+                    body["reasoning_effort"] = os.environ["LLM_API_REASONING_EFFORT"]
+                response = requests.post(base+"/chat/completions", json=body,
+                                         timeout=float(os.getenv("LLM_API_TIMEOUT","30")),
+                                         headers={"Authorization":"Bearer "+os.environ["LLM_API_KEY"]})
+                span.update(http=response.status_code, mode="strict" if fmt is strict else "json_object")
+                if response.status_code == 400 and attempt == 0:
+                    logging.warning("API rejected strict schema (400), retrying in JSON mode")
+                    continue
+                response.raise_for_status()
+                break
             data = response.json()
             usage = data.get("usage") or {}
             obs.usage("input",usage.get("prompt_tokens"),model,"api")
             obs.usage("output",usage.get("completion_tokens"),model,"api")
-            return json.loads(data["choices"][0]["message"]["content"]), api_label()
+            return parse_json(data["choices"][0]["message"]["content"] or ""), api_label()
         except (requests.RequestException,ValueError,KeyError,IndexError,TypeError) as exc:
             span.update(outcome="error",error=type(exc).__name__)
             obs.bind(incomplete=True)
@@ -335,7 +358,7 @@ def recommend(evidence,actions):
             try:
                 schema = {"type":"object","required":["recommendation"],"additionalProperties":False,
                           "properties":{"recommendation":{"type":"string","enum":list(actions)}}}
-                value, label = api_chat(REVIEW, json.dumps(dict(evidence,actions=actions)), schema, 80)
+                value, label = api_chat(REVIEW, json.dumps(dict(evidence,actions=actions)), schema)
                 return value["recommendation"], label
             except (ValueError,KeyError,TypeError) as exc:
                 logging.warning("%s, trying local model", exc)

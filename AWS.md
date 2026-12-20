@@ -58,18 +58,19 @@ After both pass and model use is approved, edit ENABLE_CHAT to 1 using sudoedit 
 
 ## Chat fallback when Bedrock is blocked
 
-The host can answer chat through an external OpenAI-compatible API (xAI Grok by default) and retrieve rules with a local bge-small ONNX model. Neither needs more memory than a t3.micro has. Get DevOps approval for the external API first. In the private SSM shell:
+The host can answer chat through an external OpenAI-compatible API (Groq gpt-oss-120b here; xAI Grok also works) and retrieve rules with a local bge-small ONNX model. Neither needs more memory than a t3.micro has. Get DevOps approval for the external API first. In the private SSM shell:
 
     cd /opt/forecast
     sudo SKIP_LOCAL_LLM=1 MODEL_ROOT=/opt/forecast-models bash install_models.sh
     sudoedit /etc/forecast.env      # add the lines below; keep the file root-only
 
     LOCAL_FALLBACK=1
-    LLM_API_KEY=<key from the xAI console, never committed or pasted into chat>
-    LLM_API_MODEL=<model ID from the xAI console models page>
-    # LLM_API_BASE=https://api.x.ai/v1   (default)
+    LLM_API_BASE=https://api.groq.com/openai/v1
+    LLM_API_MODEL=openai/gpt-oss-120b
+    LLM_API_REASONING_EFFORT=low
+    LLM_API_KEY=<key from console.groq.com, never committed or pasted into chat>
 
-Then deploy the revision with `release.py stage` and `release.py deploy` from the Mac, which runs C01–C14 on a disposable copy first, or restart forecast-api after copying the files. Outbound HTTPS to api.x.ai uses the security group's default egress. The key appears only in the Authorization header, never in logs, traces or CloudWatch.
+Then deploy the revision with `release.py stage` and `release.py deploy` from the Mac, which runs C01–C14 on a disposable copy first, or restart forecast-api after copying the files. Outbound HTTPS to the API host uses the security group's default egress. The key appears only in the Authorization header, never in logs, traces or CloudWatch.
 
 ## Operations
 

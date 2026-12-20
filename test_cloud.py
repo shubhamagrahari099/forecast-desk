@@ -310,3 +310,23 @@ def test_grok_review_draft(aws,monkeypatch):
         import requests
         rsps.add("POST",GROK,body=requests.exceptions.ConnectionError("down"))
         assert ai.recommend(evidence,workflow.ACTIONS)==(workflow.ACTIONS[1],"SmolLM2-135M-Instruct")
+
+
+def test_groq_strict_rejection_retries_in_json_mode(aws,monkeypatch):
+    import responses
+    path=aws.post("/runs?upload="+upload(aws)).json()["status_url"]+"/chat"
+    bedrock_down(monkeypatch)
+    offline_models(monkeypatch)
+    monkeypatch.setenv("LLM_API_BASE","https://api.groq.com/openai/v1")
+    monkeypatch.setenv("LLM_API_MODEL","openai/gpt-oss-120b")
+    monkeypatch.setenv("LLM_API_REASONING_EFFORT","low")
+    url="https://api.groq.com/openai/v1/chat/completions"
+    fenced="```json\n"+json.dumps(dict(answer="The mean of the latest seven days.",citations=["P01"]))+"\n```"
+    with responses.RequestsMock() as rsps:
+        rsps.add("POST",url,json={"error":{"message":"invalid JSON schema for response_format"}},status=400)
+        rsps.add("POST",url,json={"choices":[{"message":{"content":fenced}}],"usage":{"prompt_tokens":9,"completion_tokens":5}})
+        result=aws.post(path,json={"question":"How is the forecast calculated?"}).json()
+        first,second=(json.loads(c.request.body) for c in rsps.calls)
+    assert first["response_format"]["type"]=="json_schema" and second["response_format"]=={"type":"json_object"}
+    assert "JSON schema" in second["messages"][0]["content"] and first["reasoning_effort"]=="low"
+    assert result["chat_model"]=="openai/gpt-oss-120b (Groq API)" and list(result["sources"])==["P01"]

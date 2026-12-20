@@ -14,11 +14,13 @@ A single worker processes batches of up to eight. A small artificial delay makes
 
 ## Chat on the Mac
 
-    export LLM_API_KEY=...        # optional: xAI Grok as the chat fallback
-    export LLM_API_MODEL=...      # model ID from the xAI console
+    export LLM_API_BASE=https://api.groq.com/openai/v1   # Groq (default base is xAI)
+    export LLM_API_MODEL=openai/gpt-oss-120b
+    export LLM_API_REASONING_EFFORT=low
+    read -rs LLM_API_KEY && export LLM_API_KEY             # paste the key; it is not echoed
     bash start-demo.sh
 
-This runs local mode with AWS credentials disabled, so Bedrock is skipped. Chat then tries Grok (if configured), then the local Qwen2.5-1.5B model, then SmolLM2 guided replies. Retrieval uses the local bge-small ONNX model. Each reply names the models it used. install_models.sh installs the local models (SKIP_LOCAL_LLM=1 skips Qwen).
+This runs local mode with AWS credentials disabled, so Bedrock is skipped. Chat then tries the external API (if configured), then the local Qwen2.5-1.5B model, then SmolLM2 guided replies. Retrieval uses the local bge-small ONNX model. Each reply names the models it used. install_models.sh installs the local models (SKIP_LOCAL_LLM=1 skips Qwen).
 
 ## Verification
 
