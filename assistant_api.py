@@ -14,6 +14,11 @@ from functools import lru_cache
 import forecast as f
 from cloud import client
 
+# How forecasts are made (P01). Shared by retrieval and the guided fallback so citations stay retrievable.
+METHOD = (r"method|formula|calculat|average|\bmean\b|predict|"
+          r"forecasts? (is |are )?(being )?(work|made|done|comput|generat|produc|derived)|"
+          r"how (do|does|did|is|are) (the |a |this |your |it )?forecasts?\b(?! fail| run)")
+
 
 def embedding(text):
     data = client("bedrock-runtime").invoke_model(
@@ -91,7 +96,7 @@ def grounded_reply(question, info, ranked):
         label = "other"
     elif re.search(r"retr(y|ie)|attempt",q):
         label = "retry"
-    elif re.search(r"method|formula|calculat|average|how (do|does|is).*forecast",q):
+    elif re.search(METHOD,q):
         label = "method"
     elif re.search(r"fail|error|wrong",q):
         label = "failure"
@@ -130,7 +135,7 @@ def ask(user,run,question,info,context):
     required=[]
     if re.search("retr(y|ie)|attempt",question_lower):
         required=["P03","P04"]
-    elif re.search("method|formula|calculat|average",question_lower):
+    elif re.search(METHOD,question_lower):
         required=["P01"]
     rules.sort(key=lambda r:r[0] not in required)
     sources = {k:v for k,v,_ in rules[:3]}

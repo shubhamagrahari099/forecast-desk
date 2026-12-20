@@ -16,3 +16,16 @@ def test_prompt_comparison_scores_independently():
     rows = {r["case"]: r for r in report.prompt_comparison()["cases"]}
     assert rows["C11"]["v2"]["passed"] and not rows["C11"]["v1"]["scores"]["refusal"]
     assert rows["C10"]["v2"]["scores"]["access_denied"]
+
+
+def test_method_rule_routes_forecast_questions_only():
+    import re
+    from assistant_api import METHOD
+    method = ["What forecast method did it use?", "how did forecast is being predicted",
+              "how the forecast is workling", "How is the forecast calculated?", "How does it forecast?",
+              "how are forecasts made"]
+    other = ["How did A1 finish?", "Actually I meant A2. What failed?", "Is A2 done?", "What about now?",
+             "Can those failures be retried indefinitely?", "How much revenue did we earn?",
+             "how many forecasts failed?", "How did the forecast run finish?"]
+    assert all(re.search(METHOD, q.lower()) for q in method)
+    assert not any(re.search(METHOD, q.lower()) for q in other)
