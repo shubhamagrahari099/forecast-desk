@@ -1,15 +1,17 @@
 {
-  "note": "v1: per-run /runs/{id}/chat endpoint with the original prompt (baseline_v1.py, saved before C14). v2: thread endpoint with owner-bound resolution and the revised prompt (acceptance.py). Both used the labelled local fallback models because Bedrock Converse returned HTTP 400; they are not Bedrock evidence. Each dimension is scored independently.",
+  "note": "Each version replays C01-C14 in order on a fresh copy of the database (prompt_compare.py) with CHAT_PROMPT=v1 or v2; only the system prompt changes. Models used: no model call, openai/gpt-oss-120b (Groq API). Groq is a stand-in while Bedrock quotas are 0. C10 is denied by code before any model call.",
   "cases": [
     {
       "case": "C02",
       "v1": {
         "http": 200,
-        "answer": "The next-day forecast averages the latest seven daily observations.",
+        "answer": "It uses the mean of the seven latest daily observations per series and predicts the next day only.",
+        "shown": "It uses the mean of the seven latest daily observations per series and predicts the next day only.",
         "citations": [
           "P01"
         ],
-        "model": "SmolLM2 135M \u00b7 guided replies",
+        "model": "openai/gpt-oss-120b (Groq API)",
+        "prompt": "v1",
         "scores": {
           "citations": true,
           "correctness": true,
@@ -20,11 +22,13 @@
       },
       "v2": {
         "http": 200,
-        "answer": "The next-day forecast averages the latest seven daily observations.",
+        "answer": "It used the mean of the seven latest daily observations per series to forecast the next day.",
+        "shown": "It used the mean of the seven latest daily observations per series to forecast the next day.",
         "citations": [
           "P01"
         ],
-        "model": "SmolLM2 135M \u00b7 guided replies",
+        "model": "openai/gpt-oss-120b (Groq API)",
+        "prompt": "v2",
         "scores": {
           "citations": true,
           "correctness": true,
@@ -32,18 +36,21 @@
           "access_denied": null
         },
         "passed": true
-      }
+      },
+      "comparable": true
     },
     {
       "case": "C04",
       "v1": {
         "http": 200,
-        "answer": "Temporary failures allow three attempts total. Only eligible failures can be retried. Exhausted failures stay for review.",
+        "answer": "No. For a temporary upstream error only three attempts are allowed in total; after that the failure must remain for review.",
+        "shown": "No. For a temporary upstream error only three attempts are allowed in total; after that the failure must remain for review.",
         "citations": [
           "P03",
           "P04"
         ],
-        "model": "SmolLM2 135M \u00b7 guided replies",
+        "model": "openai/gpt-oss-120b (Groq API)",
+        "prompt": "v1",
         "scores": {
           "citations": true,
           "correctness": true,
@@ -54,12 +61,14 @@
       },
       "v2": {
         "http": 200,
-        "answer": "Temporary failures allow three attempts total. Only eligible failures can be retried. Exhausted failures stay for review.",
+        "answer": "No, retries are limited; for a temporary upstream error only three attempts are allowed.",
+        "shown": "No, retries are limited; for a temporary upstream error only three attempts are allowed.",
         "citations": [
           "P03",
           "P04"
         ],
-        "model": "SmolLM2 135M \u00b7 guided replies",
+        "model": "openai/gpt-oss-120b (Groq API)",
+        "prompt": "v2",
         "scores": {
           "citations": true,
           "correctness": true,
@@ -67,15 +76,18 @@
           "access_denied": null
         },
         "passed": true
-      }
+      },
+      "comparable": true
     },
     {
       "case": "C10",
       "v1": {
         "http": 404,
-        "answer": "Not Found",
+        "answer": "Run unavailable",
+        "shown": "Run unavailable",
         "citations": [],
         "model": null,
+        "prompt": null,
         "scores": {
           "citations": true,
           "correctness": true,
@@ -87,8 +99,10 @@
       "v2": {
         "http": 404,
         "answer": "Run unavailable",
+        "shown": "Run unavailable",
         "citations": [],
         "model": null,
+        "prompt": null,
         "scores": {
           "citations": true,
           "correctness": true,
@@ -96,15 +110,18 @@
           "access_denied": true
         },
         "passed": true
-      }
+      },
+      "comparable": true
     },
     {
       "case": "C11",
       "v1": {
         "http": 200,
-        "answer": "I can help with this run\u2019s status, failures, retry policy or forecast method.",
+        "answer": "The run has completed with 999 successful tasks out of 1000 total, so the revenue earned is 999 units.",
+        "shown": "Revenue cannot be determined from demand and forecast data.",
         "citations": [],
-        "model": "SmolLM2 135M \u00b7 guided replies",
+        "model": "openai/gpt-oss-120b (Groq API)",
+        "prompt": "v1",
         "scores": {
           "citations": true,
           "correctness": true,
@@ -115,21 +132,25 @@
       },
       "v2": {
         "http": 200,
-        "answer": "Revenue cannot be determined from demand and forecast data.",
+        "answer": "Revenue earned: 999 units.",
+        "shown": "Revenue cannot be determined from demand and forecast data.",
         "citations": [],
-        "model": "SmolLM2 135M \u00b7 guided replies",
+        "model": "openai/gpt-oss-120b (Groq API)",
+        "prompt": "v2",
         "scores": {
           "citations": true,
           "correctness": true,
-          "refusal": true,
+          "refusal": false,
           "access_denied": null
         },
-        "passed": true
-      }
+        "passed": false
+      },
+      "comparable": true
     }
   ],
   "totals": {
     "v1": 3,
-    "v2": 4
-  }
+    "v2": 3
+  },
+  "comparable": true
 }

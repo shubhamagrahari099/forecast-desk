@@ -31,7 +31,8 @@ def exercise(phase):
     def check(case,r,conditions):
         d=r.json()
         result=dict(case=case,http=r.status_code,observed=d.get("answer",d.get("detail")),
-                    citations=list(d.get("sources",{})),checks=conditions,model=d.get("chat_model"))
+                    citations=list(d.get("sources",{})),checks=conditions,model=d.get("chat_model"),
+                    prompt=d.get("prompt"),model_answer=d.get("model_answer"))
         result["status"]="pass" if all(conditions.values()) else "fail"
         data["outcomes"].append(result)
     for row in csv.DictReader(open("GenAI_AWS_Developer_Pack/data/chat_tests.csv")):

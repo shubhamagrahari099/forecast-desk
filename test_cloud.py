@@ -330,3 +330,18 @@ def test_groq_strict_rejection_retries_in_json_mode(aws,monkeypatch):
     assert first["response_format"]["type"]=="json_schema" and second["response_format"]=={"type":"json_object"}
     assert "JSON schema" in second["messages"][0]["content"] and first["reasoning_effort"]=="low"
     assert result["chat_model"]=="openai/gpt-oss-120b (Groq API)" and list(result["sources"])==["P01"]
+
+
+def test_api_rate_limit_is_retried(aws,monkeypatch):
+    import responses
+    bedrock_down(monkeypatch)
+    monkeypatch.setattr("time.sleep",lambda s:None)
+    with responses.RequestsMock() as rsps:
+        rsps.add("POST",GROK,status=429,headers={"retry-after":"1"},json={})
+        grok(rsps,dict(answer="ok",citations=[]))
+        assert ai.api_chat("s","u",ai.reply_schema([]))[0]=={"answer":"ok","citations":[]}
+    with responses.RequestsMock() as rsps:
+        for _ in range(3):
+            rsps.add("POST",GROK,status=429,json={})
+        with pytest.raises(ValueError,match="HTTP 429"):
+            ai.api_chat("s","u",ai.reply_schema([]))

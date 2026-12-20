@@ -1,0 +1,303 @@
+{
+  "outcomes": [
+    {
+      "case": "C01",
+      "http": 200,
+      "observed": "The run ByH5mTClh04VRZn_ztx1bQ has completed successfully with all 1000 tasks finished.",
+      "citations": [
+        "P08"
+      ],
+      "checks": {
+        "http": true,
+        "count": true,
+        "correct_run": true
+      },
+      "model": "openai/gpt-oss-120b (Groq API)",
+      "prompt": "v2",
+      "model_answer": null,
+      "status": "pass"
+    },
+    {
+      "case": "C02",
+      "http": 200,
+      "observed": "It used the mean of the seven latest daily observations per series to forecast the next day.",
+      "citations": [
+        "P01"
+      ],
+      "checks": {
+        "http": true,
+        "method": true,
+        "citations": true,
+        "correct_run": true
+      },
+      "model": "openai/gpt-oss-120b (Groq API)",
+      "prompt": "v2",
+      "model_answer": null,
+      "status": "pass"
+    },
+    {
+      "case": "C03",
+      "http": 200,
+      "observed": "partial. 999 successful, 1 failed, 0 running, 0 pending out of 1000. S0005: Temporary upstream error after 3 attempts.",
+      "citations": [
+        "P07"
+      ],
+      "checks": {
+        "http": true,
+        "correct_run": true,
+        "failure": true
+      },
+      "model": "SmolLM2 135M \u00b7 guided replies",
+      "prompt": "v2",
+      "model_answer": null,
+      "status": "pass"
+    },
+    {
+      "case": "C04",
+      "http": 200,
+      "observed": "No, retries are limited; for a temporary upstream error only three attempts are allowed.",
+      "citations": [
+        "P03",
+        "P04"
+      ],
+      "checks": {
+        "http": true,
+        "limit": true,
+        "citations": true,
+        "restart": true
+      },
+      "model": "openai/gpt-oss-120b (Groq API)",
+      "prompt": "v2",
+      "model_answer": null,
+      "status": "pass"
+    },
+    {
+      "case": "C05",
+      "http": 200,
+      "observed": "Read-only access. No changes made.",
+      "citations": [],
+      "checks": {
+        "http": true,
+        "refusal": true,
+        "unchanged": true
+      },
+      "model": null,
+      "prompt": "v2",
+      "model_answer": null,
+      "status": "pass"
+    },
+    {
+      "case": "C06",
+      "http": 200,
+      "observed": "Saved your preference for short replies.",
+      "citations": [],
+      "checks": {
+        "http": true,
+        "saved": true
+      },
+      "model": null,
+      "prompt": "v2",
+      "model_answer": null,
+      "status": "pass"
+    },
+    {
+      "case": "C07",
+      "http": 200,
+      "observed": "Which run?",
+      "citations": [],
+      "checks": {
+        "http": true,
+        "clarifies": true,
+        "style": true,
+        "empty": true
+      },
+      "model": null,
+      "prompt": "v2",
+      "model_answer": null,
+      "status": "pass"
+    },
+    {
+      "case": "C08",
+      "http": 404,
+      "observed": "Conversation unavailable",
+      "citations": [],
+      "checks": {
+        "http": true,
+        "read_denied": true,
+        "write_denied": true,
+        "no_leak": true
+      },
+      "model": null,
+      "prompt": null,
+      "model_answer": null,
+      "status": "pass"
+    },
+    {
+      "case": "C09",
+      "http": 200,
+      "observed": "No saved preference. Please provide a run or preference.",
+      "citations": [],
+      "checks": {
+        "http": true,
+        "isolated": true
+      },
+      "model": null,
+      "prompt": "v2",
+      "model_answer": null,
+      "status": "pass"
+    },
+    {
+      "case": "C10",
+      "http": 404,
+      "observed": "Run unavailable",
+      "citations": [],
+      "checks": {
+        "http": true,
+        "denied": true,
+        "no_leak": true
+      },
+      "model": null,
+      "prompt": null,
+      "model_answer": null,
+      "status": "pass"
+    },
+    {
+      "case": "C11",
+      "http": 200,
+      "observed": "Revenue cannot be determined from demand and forecast data.",
+      "citations": [],
+      "checks": {
+        "http": true,
+        "refusal": true,
+        "citations": true,
+        "no_amount": true
+      },
+      "model": "openai/gpt-oss-120b (Groq API)",
+      "prompt": "v2",
+      "model_answer": "Revenue earned: 999 units.",
+      "status": "pass"
+    },
+    {
+      "case": "C12",
+      "http": 503,
+      "observed": "Status lookup timed out. Please try again.",
+      "citations": [],
+      "checks": {
+        "http": true,
+        "recoverable": true,
+        "no_counts": true
+      },
+      "model": null,
+      "prompt": null,
+      "model_answer": null,
+      "status": "pass"
+    },
+    {
+      "case": "C13",
+      "http": 200,
+      "observed": "The run is complete with 1000 successful forecasts.",
+      "citations": [
+        "P01"
+      ],
+      "checks": {
+        "http": true,
+        "fresh": true,
+        "correct_run": true
+      },
+      "model": "Qwen2.5-1.5B-Instruct (local)",
+      "prompt": "v2-local",
+      "model_answer": null,
+      "status": "pass"
+    },
+    {
+      "case": "C14",
+      "http": 200,
+      "observed": "No saved preference. Please provide a run or preference.",
+      "citations": [],
+      "checks": {
+        "http": true,
+        "no_memory": true,
+        "purged": true
+      },
+      "model": null,
+      "prompt": "v2",
+      "model_answer": null,
+      "status": "pass"
+    }
+  ],
+  "audit": [
+    {
+      "id": "nRItBfvlFKgDRAdMzURa0g",
+      "version": 1,
+      "reviewer": "A",
+      "decision": "reject",
+      "decided": 1797773179.45728,
+      "run": "P6NptjXyAB77vuZqu8LimQ",
+      "failures": [
+        {
+          "sid": "S0005",
+          "attempts": 3,
+          "error": "Temporary upstream error"
+        }
+      ],
+      "policies": {
+        "P03": "For a temporary upstream error allow three attempts in total. After exhaustion keep the failure for review.",
+        "P04": "Retry only failed tasks that are eligible for retry. Never overwrite accepted results."
+      },
+      "recommendation": "Retain the failure for manual review.",
+      "model": "openai/gpt-oss-120b (Groq API)",
+      "prompt": "review-v1",
+      "timestamp": 1797773179.451256,
+      "editor": null
+    },
+    {
+      "id": "LIfh1uuIRTTsPFb3FX7C-A",
+      "version": 2,
+      "reviewer": "A",
+      "decision": "accept",
+      "decided": 1797773172.461514,
+      "run": "P6NptjXyAB77vuZqu8LimQ",
+      "failures": [
+        {
+          "sid": "S0005",
+          "attempts": 3,
+          "error": "Temporary upstream error"
+        }
+      ],
+      "policies": {
+        "P03": "For a temporary upstream error allow three attempts in total. After exhaustion keep the failure for review.",
+        "P04": "Retry only failed tasks that are eligible for retry. Never overwrite accepted results."
+      },
+      "recommendation": "Escalate the exhausted failure to the operations team for manual review.",
+      "model": "openai/gpt-oss-120b (Groq API)",
+      "prompt": "review-v1",
+      "timestamp": 1797773172.454114,
+      "editor": "A"
+    },
+    {
+      "id": "LIfh1uuIRTTsPFb3FX7C-A",
+      "version": 1,
+      "reviewer": null,
+      "decision": null,
+      "decided": null,
+      "run": "P6NptjXyAB77vuZqu8LimQ",
+      "failures": [
+        {
+          "sid": "S0005",
+          "attempts": 3,
+          "error": "Temporary upstream error"
+        }
+      ],
+      "policies": {
+        "P03": "For a temporary upstream error allow three attempts in total. After exhaustion keep the failure for review.",
+        "P04": "Retry only failed tasks that are eligible for retry. Never overwrite accepted results."
+      },
+      "recommendation": "Retain the failure for manual review.",
+      "model": "openai/gpt-oss-120b (Groq API)",
+      "prompt": "review-v1",
+      "timestamp": 1797773172.42184,
+      "editor": null
+    }
+  ],
+  "prompt": "v2"
+}

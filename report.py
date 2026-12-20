@@ -112,27 +112,33 @@ def score(case, http, answer, cites):
     )
 
 
-def prompt_comparison():
-    v1 = {}
-    for line in open(ROOT / "evidence/baseline.jsonl"):
-        case, http, answer, cites, model = json.loads(line)
-        v1[case] = dict(http=http, answer=answer, citations=cites, model=model)
-    v2 = {o["case"]: dict(http=o["http"], answer=o["observed"], citations=o["citations"], model=o["model"])
-          for o in json.load(open(ROOT / "evidence/acceptance.json"))["outcomes"] if o["case"] in CASES}
+def outcomes(path):
+    return {o["case"]: dict(http=o["http"], answer=o.get("model_answer") or o["observed"], shown=o["observed"],
+                            citations=o["citations"], model=o["model"], prompt=o.get("prompt"))
+            for o in json.load(open(path))["outcomes"] if o["case"] in CASES}
+
+
+def prompt_comparison(v1_path=ROOT / "evidence/prompt-v1.json", v2_path=ROOT / "evidence/prompt-v2.json"):
+    """Same model, same harness, only the system prompt differs. Refusal is scored on the model's
+    own wording (model_answer) before any code guard rewrites it."""
+    v1, v2 = outcomes(v1_path), outcomes(v2_path)
     rows = []
     for case in CASES:
         row = dict(case=case)
         for name, data in (("v1", v1[case]), ("v2", v2[case])):
             s = score(case, data["http"], data["answer"], data["citations"])
             row[name] = dict(**data, scores=s, passed=all(v for v in s.values() if v is not None))
+        # A prompt comparison is only meaningful when the same model answered both versions.
+        row["comparable"] = row["v1"]["model"] == row["v2"]["model"]
         rows.append(row)
+    models = sorted({r[v]["model"] or "no model call" for r in rows for v in ("v1", "v2")})
     return dict(
-        note=("v1: per-run /runs/{id}/chat endpoint with the original prompt (baseline_v1.py, saved before C14). "
-              "v2: thread endpoint with owner-bound resolution and the revised prompt (acceptance.py). "
-              "Both used the labelled local fallback models because Bedrock Converse returned HTTP 400; "
-              "they are not Bedrock evidence. Each dimension is scored independently."),
+        note=("Each version replays C01-C14 in order on a fresh copy of the database (prompt_compare.py) "
+              "with CHAT_PROMPT=v1 or v2; only the system prompt changes. Models used: " + ", ".join(models) +
+              ". Groq is a stand-in while Bedrock quotas are 0. C10 is denied by code before any model call."),
         cases=rows,
         totals={v: sum(r[v]["passed"] for r in rows) for v in ("v1", "v2")},
+        comparable=all(r["comparable"] for r in rows),
     )
 
 
