@@ -119,7 +119,8 @@ def download(run: str, kind: str, request: Request):
     if kind=="results":
         query="select sid as series_id,status,forecast from tasks where run=? order by sid"
     elif kind=="events":
-        query="select sid as series_id,attempt,event,ts from events where run=? order by ts,rowid"
+        # Commit order (rowid) is the true serialization order; wall-clock ts can step after sleep or NTP.
+        query="select sid as series_id,attempt,event,ts from events where run=? order by rowid"
     else:
         raise HTTPException(404)
     rows = f.connect().execute(query,(run,))

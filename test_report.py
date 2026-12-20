@@ -13,9 +13,16 @@ def test_peak_counts_overlap_not_reuse():
 
 
 def test_prompt_comparison_scores_independently():
-    rows = {r["case"]: r for r in report.prompt_comparison()["cases"]}
-    assert rows["C11"]["v2"]["passed"] and not rows["C11"]["v1"]["scores"]["refusal"]
-    assert rows["C10"]["v2"]["scores"]["access_denied"]
+    result = report.prompt_comparison()
+    rows = {r["case"]: r for r in result["cases"]}
+    assert set(rows) == {"C02", "C04", "C10", "C11"} and result["comparable"]
+    for row in rows.values():
+        for v in ("v1", "v2"):
+            assert set(row[v]["scores"]) == {"citations", "correctness", "refusal", "access_denied"}
+    assert rows["C10"]["v1"]["scores"]["access_denied"] and rows["C10"]["v2"]["scores"]["access_denied"]
+    # Refusal is judged on the model's own words, not the code guard's replacement text.
+    assert rows["C11"]["v1"]["shown"].startswith("Revenue cannot be determined")
+    assert not rows["C11"]["v1"]["scores"]["refusal"]
 
 
 def test_method_rule_routes_forecast_questions_only():
