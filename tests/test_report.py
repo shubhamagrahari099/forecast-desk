@@ -30,7 +30,7 @@ def test_method_rule_routes_forecast_questions_only():
     from forecast_app.chat.guards import METHOD
     method = ["What forecast method did it use?", "how did forecast is being predicted",
               "how the forecast is workling", "How is the forecast calculated?", "How does it forecast?",
-              "how are forecasts made"]
+              "how are forecasts made", "how the forecst ius being ,made", "how is the forcast calculated"]
     other = ["How did A1 finish?", "Actually I meant A2. What failed?", "Is A2 done?", "What about now?",
              "Can those failures be retried indefinitely?", "How much revenue did we earn?",
              "how many forecasts failed?", "How did the forecast run finish?"]

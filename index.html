@@ -77,6 +77,7 @@ async function historyList(id){
  id=id||sessionStorage.getItem(userKey+'run')
  if(!d.runs.some(r=>r.id===id))id=null
  if(id)$('#runs').value=id
+ if(config.chat&&!threadRun)openRunHint()
  if(d.runs.length)poll()
  }catch(e){report(e)}
 }
@@ -112,7 +113,7 @@ function poll(){
  update()
  refreshObs()
 }
-$('#runs').onchange=poll
+$('#runs').onchange=()=>{poll();if(!threadRun)openRunHint()}
 $('form').onsubmit=async e=>{
  e.preventDefault()
  $('#start').disabled=true
@@ -136,7 +137,7 @@ $('form').onsubmit=async e=>{
  }catch(e){$('#upload').textContent=e.message}
  finally{$('#start').disabled=false}
 }
-let userKey='',chatEpoch=0
+let userKey='',chatEpoch=0,threadRun=null
 function post(path,data={}){
  return api(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
 }
@@ -153,11 +154,13 @@ async function viewThread(){
  $('#answer').textContent=''
  $('#transcript').replaceChildren()
  $('#purge').disabled=!id
- $('#context').textContent='Name a run, for example “How did A1 finish?”'
+ threadRun=null
+ openRunHint()
  sessionStorage.setItem(userKey+'thread',id)
  if(!id)return
  const d=await api('/threads/'+id)
  if(epoch!==chatEpoch)return
+ threadRun=d.active
  if(d.active)$('#context').textContent='Following '+d.active+' · Mention another run to switch.'
  for(const m of d.messages){
    const box=element($('#transcript'),'article','')
@@ -167,6 +170,12 @@ async function viewThread(){
    if(m.reply.chat_model)element(box,'div',m.reply.chat_model+' · '+m.reply.embedding_model,'meta')
  }
  $('#transcript').scrollTop=$('#transcript').scrollHeight
+}
+// A chat that has not settled on a run asks about the run open in the dashboard.
+function openRunHint(){
+ const open=$('#runs').selectedOptions[0]
+ $('#context').textContent=open?'Asking about '+open.text+' · Mention another run to switch.'
+   :'Name a run, for example “How did A1 finish?”'
 }
 $('#thread').onchange=()=>viewThread().catch(report)
 $('#newThread').onclick=async()=>{try{await listThreads((await post('/threads')).id)}catch(e){report(e)}}
@@ -187,7 +196,7 @@ $('#ask').onsubmit=async e=>{
    if(!$('#thread').value)await listThreads((await post('/threads')).id)
    const id=$('#thread').value
    $('#answer').textContent='Checking run and policies…'
-   const r=await post('/threads/'+id+'/messages',{question:q})
+   const r=await post('/threads/'+id+'/messages',{question:q,run:threadRun?undefined:$('#runs').value||undefined})
    if(id!==$('#thread').value)return
    $('#question').value=''
    const selector=$('#runs')
