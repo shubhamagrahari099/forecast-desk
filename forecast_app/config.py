@@ -12,6 +12,24 @@ Values are read from the environment when used, never cached at import, so tests
 change them. bootstrap() optionally fills unset keys from config/<FORECAST_PROFILE>.env and from a
 gitignored .env for secrets such as LLM_API_KEY. Variables already set always win.
 """
+
+
+
+# This reads the application's settings.
+
+# For example:
+# - Which database to use
+# - Which AWS region to use
+# - Which AI model to use
+# - Whether Bedrock is enabled
+# - Whether chat is enabled
+# - Where local models are stored
+# - Which S3 bucket to use
+# - Which SQS queue to use
+# Imagine changing televisions using a remote control.
+
+# The configuration changes application behavior without requiring you to rewrite the program.
+
 import os
 from pathlib import Path
 

@@ -17,6 +17,18 @@ from . import telemetry as obs
 from .auth import owner, owns_run
 from .chat import assistant
 
+# This manages multiple chatbot conversations.
+
+# It handles:
+# - Creating conversations
+# - Saving messages
+# - Loading previous messages
+# - Deleting conversations
+# - Remembering limited context
+# - Saving preferences
+# - Separating users' conversations
+
+
 router = APIRouter()
 PROMPT = "v2"
 SAVE_PREFERENCE = re.compile(r"remember (?:that )?i prefer short replies[.!]?", re.I)

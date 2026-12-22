@@ -15,6 +15,15 @@ from decimal import Decimal
 
 from . import aws, config, storage
 
+
+# | Information | Illustrative value |
+# |---|---|
+# | Request duration | 1.5 seconds |
+# | AI input tokens | 500 |
+# | AI output tokens | 120 |
+# | AI model | Nova Micro |
+# | Request status | Success |
+
 current = ContextVar("request_trace", default=None)
 GROUP = "/forecast-lab/production"
 rates = {"input":"0.037", "output":"0.148", "embedding":"0.026004"} # Sydney USD/million

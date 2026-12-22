@@ -14,6 +14,15 @@ from botocore.exceptions import ClientError, BotoCoreError
 
 from . import config
 
+# This file handles communication between your application and AWS services.
+
+# It manages operations including:
+# - Uploading files to S3
+# - Reading uploaded files
+# - Sending tasks to SQS
+# - Receiving tasks from SQS
+# - Keeping in-progress tasks from becoming available too early
+
 
 @lru_cache
 def client(service):

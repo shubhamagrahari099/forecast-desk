@@ -12,6 +12,21 @@ from .. import telemetry as obs
 from . import guards, guided, prompts, providers, retrieval
 
 
+# User asks a question
+#          ↓
+# Understand the request
+#          ↓
+# Get forecast information
+#          ↓
+# Find relevant policies
+#          ↓
+# Ask an AI model
+#          ↓
+# Validate the answer
+#          ↓
+# Return the response
+
+
 def ask(run, question, info, context):
     if guards.is_write_request(question):
         return {"answer": guards.READ_ONLY_REPLY, "sources": {}}

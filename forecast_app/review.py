@@ -18,6 +18,8 @@ from . import telemetry as obs
 from .auth import owner, owns_run
 from .chat import assistant
 
+# This supports human review of AI-generated recommendations for A2.
+
 router = APIRouter()
 PROMPT = "review-v1"
 ACTIONS = (

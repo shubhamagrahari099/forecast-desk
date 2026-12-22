@@ -40,6 +40,18 @@ create table if not exists stream_state(stream text primary key, cursor integer)
 create table if not exists run_origins(run text primary key, request_id text);
 """
 
+# SQLite is a database stored in a local file.
+
+# It stores information such as:
+# - User sessions
+# - Forecast runs
+# - Tasks
+# - Forecast results
+# - Processing events
+# - Chat conversations
+# - Human reviews
+# - Request traces
+
 
 def connect():
     db = sqlite3.connect(config.db_path(), timeout=20)

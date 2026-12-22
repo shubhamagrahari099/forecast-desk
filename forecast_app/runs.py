@@ -12,6 +12,19 @@ from . import aws, config, pipeline, storage
 from . import telemetry as obs
 from .auth import owner, owns_run
 
+
+# A run means one execution of a forecast job.
+
+# This file manages:
+# - File uploads
+# - Forecast submission
+# - Run history
+# - Progress tracking
+# - Result downloads
+# - Run ownership
+# - Execution information
+
+
 router = APIRouter()
 EXPECTED_SERIES = {f"S{i:04}" for i in range(1, 1001)}
 
