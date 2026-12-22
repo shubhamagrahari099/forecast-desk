@@ -12,7 +12,8 @@ METHOD = (r"method|formula|calculat|average|\bmean\b|predict|"
           r"forecasts? (is |are )?(being )?(work|made|done|comput|generat|produc|derived)|"
           r"how (do|does|did|is|are) (the |a |this |your |it )?forecasts?\b(?! fail| run)|"
           # typo-tolerant: "how the forecst ius being ,made", "forcast getting calculated"
-          r"fo?re?c?a?st\w*\W+(\w+\W+){0,3}(made|make|calculat|comput|generat|produc|creat|derived)")
+          r"fo?re?c?a?st\w*\W+(\w+\W+){0,3}(made|make|calculat|comput|generat|produc|creat|derived)|"
+          r"being (done|made|calculat|comput|generat|produc|predict)")
 RETRY = r"retr(y|ie)|attempt"
 STATUS = r"finish|status|progress|complete|success|done|fail|error|wrong|what about now|how is it going"
 FAILURE = r"fail|error|wrong"
