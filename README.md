@@ -28,9 +28,15 @@ Chat tries, in order:
    for `BEDROCK_RETRY_SECONDS` (300), so later questions go straight to the next model. `USE_BEDROCK=0`
    skips Bedrock.
 2. an external OpenAI-compatible API from `.env` (Groq `openai/gpt-oss-120b` is tested),
-3. Qwen2.5-1.5B-Instruct on this machine, only when no API is configured (`LOCAL_CHAT=1` forces it),
-4. SmolLM2 guided replies, when every model's answer fails the checks.
+3. Qwen2.5-1.5B-Instruct if installed and enabled (`LOCAL_CHAT=0` disables it).
 
+If no provider can supply a verified answer, chat returns HTTP 503.
+
+The configured LLM classifies each message before the app chooses a response. This adds an inference call, including for preferences. If classification fails, the app asks you to retry and leaves memory unchanged. Only an explicit request to remember a short reply style can save it.
+
+Within a chat, each run has its own context. The assistant uses up to three recent turns and a summary of topics, cited policies and series references from up to 32 earlier turns. It reads current counts from the status tool.
+
+A new chat keeps your saved reply style and asks which run you mean if you leave it out.
 Replying with just a run ("A1") to "Which run?" answers the original question for that run.
 
 Retrieval uses the local bge-small ONNX embeddings. Each reply names the models and prompt version it used, and
@@ -68,7 +74,7 @@ Variables already in the environment always win over profile files. A new profil
       aws.py                S3 presigned upload, SQS outbox, consumer and visibility heartbeat
       storage.py            SQLite schema;  telemetry.py  traces, cost and CloudWatch export
       chat/                 assistant.py (orchestration), providers.py (Bedrock, external API, local),
-                            retrieval.py, guards.py, guided.py, prompts.py, local_models.py
+                            retrieval.py, guards.py, prompts.py, local_models.py
     tests/                  pytest suite (python -m pytest -q)
     scripts/                acceptance.py (C01-C14), prompt_compare.py, report.py, timeout_demo.py,
                             check_access.py, live.py
@@ -81,6 +87,11 @@ Variables already in the environment always win over profile files. A new profil
     .venv/bin/python -m pytest -q
     FORECAST_PROFILE=local PASSWORD_A=x PASSWORD_B=y .venv/bin/python scripts/acceptance.py   # C01-C14 on a DB copy
     .venv/bin/python scripts/report.py --check
+
+With local Qwen, Chrome and the Playwright Python package installed, run `.venv/bin/python -m scripts.check_ui`
+to check C07 and polling recovery in a browser against a temporary database.
+
+Run `FORECAST_PROFILE=local .venv/bin/python -m scripts.check_intents` for live model checks using sample messages. Hosted calls can incur charges.
 
 The integration tests use temporary databases and the supplied checker. They measure overlapping starts and
 completions, and check retry sequences, duplicate handling, invalid uploads and cross-user access. The tests

@@ -1,0 +1,58 @@
+[
+  {
+    "run": 51079182484,
+    "number": 1,
+    "workflow": "Forecast checks",
+    "branch": "master",
+    "sha": "550fe18201ed6cb7c57c9150b8c3ce1d1b224da3",
+    "event": "push",
+    "conclusion": "success",
+    "started": "2026-12-22T14:13:53Z",
+    "updated": "2026-12-22T14:14:57Z",
+    "url": "https://github.com/shubhamagrahari099/forecast-desk/actions/runs/51079182484",
+    "jobs": [
+      {
+        "name": "tests",
+        "conclusion": "success",
+        "steps": [
+          [
+            "Set up job",
+            "success"
+          ],
+          [
+            "Run actions/checkout@v4",
+            "success"
+          ],
+          [
+            "Run actions/setup-python@v5",
+            "success"
+          ],
+          [
+            "Run python -m pip install -r requirements.txt",
+            "success"
+          ],
+          [
+            "Run python -m pytest -q",
+            "success"
+          ],
+          [
+            "Run python deploy/package_app.py",
+            "success"
+          ],
+          [
+            "Post Run actions/setup-python@v5",
+            "success"
+          ],
+          [
+            "Post Run actions/checkout@v4",
+            "success"
+          ],
+          [
+            "Complete job",
+            "success"
+          ]
+        ]
+      }
+    ]
+  }
+]

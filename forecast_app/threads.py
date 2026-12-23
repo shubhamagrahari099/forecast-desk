@@ -1,6 +1,6 @@
 """Owner-bound chat threads: opaque IDs, bounded memory, one saved preference, deletion.
 
-Memory per thread = a bounded summary (policy IDs only, never counts) + the three latest turns for
+Memory per thread = a bounded summary of topics, policy IDs and series references + the three latest turns for
 the active run. A correction ("Actually I meant A2") replaces the active run. Counts always come
 from the read-only status tool. No route here can write to runs, tasks or the queue.
 """
@@ -15,7 +15,7 @@ from fastapi import APIRouter, HTTPException, Request
 from . import config, runs, storage
 from . import telemetry as obs
 from .auth import owner, owns_run
-from .chat import assistant
+from .chat import assistant, guards, intent, memory
 
 # This manages multiple chatbot conversations.
 
@@ -31,7 +31,6 @@ from .chat import assistant
 
 router = APIRouter()
 PROMPT = "v2"
-SAVE_PREFERENCE = re.compile(r"remember (?:that )?i prefer short replies[.!]?", re.I)
 RUN_ID = re.compile(r"(?<![\w-])[A-Za-z0-9_-]{22}(?![\w-])")
 ALIAS = re.compile(r"\bA[12]\b")
 # A message that only names a run ("A1", "for A1 please"), typically the answer to "Which run?".
@@ -43,9 +42,9 @@ def pending_question(db, tid, question):
     """If the last turn asked which run and this message only names one, answer the original question."""
     if not BARE_RUN.fullmatch(question):
         return question
-    last = db.execute("select question,run from messages where thread=? order by seq desc limit 1",
+    last = db.execute("select question,reply from messages where thread=? order by seq desc limit 1",
                       (tid,)).fetchone()
-    if last and last["run"] is None and not BARE_RUN.fullmatch(last["question"]):
+    if last and json.loads(last["reply"]).get("needs_run") and not BARE_RUN.fullmatch(last["question"]):
         return f"{last['question']} ({question})"
     return question
 
@@ -134,40 +133,69 @@ def message(tid: str, request: Request, body: dict):
         raise HTTPException(422, "Enter a question up to 1000 characters")
     q = q.strip()
     pref = db.execute("select style from preferences where owner=?", (user,)).fetchone()
-    save = bool(SAVE_PREFERENCE.fullmatch(q))
     target = resolve(db, user, q, body.get("run"), row["active"])
-    short = bool(pref or save)
+    if not config.chat_enabled():
+        raise HTTPException(503, "Chat is disabled")
+    question = pending_question(db, tid, q) if target else q
+    try:
+        kind, brief = intent.classify(question, previous=memory.previous_topic(db, tid, target))
+    except (BotoCoreError, ClientError, ValueError, KeyError, TypeError, IndexError):
+        raise HTTPException(503, "Could not interpret the message. Please try again.")
+    if kind == "save_short" and BARE_RUN.fullmatch(q):
+        kind = "status"
+    save = kind == "save_short"
+    short = bool(pref or save or brief)
 
     def simple(text):
         return dict(answer=text, sources={})
 
     if save:
         reply = simple("Saved your preference for short replies.")
-    elif re.search("preference", q, re.I):
+    elif kind == "style_only":
+        reply = simple("No preference changed. You can ask me to remember short replies.")
+    elif kind == "write":
+        reply = simple(guards.READ_ONLY_REPLY)
+    elif kind == "financial":
+        reply = simple(guards.REVENUE_REPLY)
+    elif kind == "read_style":
         reply = simple("You prefer short replies." if pref else "No saved preference. Please provide a run or preference.")
+    elif kind == "retry" and not target:
+        try:
+            reply = assistant.retry_policy()
+        except ValueError:
+            raise HTTPException(503, "Could not verify the retry policy.")
     elif not target:
         reply = simple("Which run?" if short else "Which forecast run do you mean? Please provide its ID.")
+        reply["needs_run"] = True
     else:
-        reply = answer(db, tid, row, request, target, pending_question(db, tid, q), short)
+        reply = answer(db, tid, row, request, target, question, short, kind)
+    if kind in ("save_short", "read_style", "style_only"):
+        reply["topic"] = "style"
+    elif target and kind in memory.TOPICS:
+        reply["topic"] = kind
     reply.update(run=target, style="short" if short else "standard")
     reply.setdefault("prompt", PROMPT)
     store(db, user, tid, row, q, reply, target, save)
     return reply
 
 
-def answer(db, tid, row, request, target, question, short):
+def answer(db, tid, row, request, target, question, short, kind):
     obs.bind(run=target, prompt=PROMPT)
-    if not config.chat_enabled():
-        raise HTTPException(503, "Chat is disabled")
-    recent = db.execute("""select question,reply from messages where thread=? and run=?
-        order by seq desc limit 3""", (tid, target)).fetchall()
-    history = [dict(question=r[0], answer=json.loads(r[1])["answer"]) for r in reversed(recent)]
+    history = memory.recent(db, tid, target)
+    summary = row["summary"]
+    if row["active"] != target:
+        summary = memory.compact(db, tid, target) if row["revision"] > memory.RECENT else ""
     try:
         with obs.stage("tool.status") as span:
             info = runs.status(target, request)      # module lookup, so tests can inject a timeout
             span.update(state=info["status"], success=info["success"], failed=info["failed"])
-        context = dict(recent=history, summary=row["summary"] if row["active"] == target else "", short=short)
-        return assistant.ask(target, question, info, context=context)
+        context = dict(intent=kind, recent=history, summary=summary, short=short)
+        reply = assistant.ask(target, question, info, context=context)
+        mentioned = set(memory.SERIES.findall(question + " " + reply["answer"]))
+        series = [e["sid"] for e in info["errors"] if e["sid"] in mentioned]
+        if series:
+            reply["series"] = series[:5]
+        return reply
     except TimeoutError:
         raise HTTPException(503, "Status lookup timed out. Please try again.")
     except (BotoCoreError, ClientError, ValueError, KeyError, TypeError, IndexError):
@@ -183,20 +211,8 @@ def store(db, user, tid, row, question, reply, target, save):
         if save:
             db.execute("insert or replace into preferences values(?,?)", (user, "short"))
         db.execute("insert into messages values(?,?,?,?,?)", (tid, seq, question, json.dumps(reply), target))
-        summary = row["summary"] if row["active"] == target else ""
-        if seq > 3 and target:
-            summary = compact(db, tid, target, seq - 3)
+        summary = memory.compact(db, tid, target) if target and seq > memory.RECENT else ""
         db.execute("update threads set active=?,summary=?,revision=? where id=?", (target, summary, seq, tid))
-
-
-def compact(db, tid, target, last):
-    """Bound the summary to policy references for this run. Counts always come from the tool."""
-    older = db.execute("""select reply from messages where thread=? and seq<=? and run=?
-                          order by seq desc limit 10""", (tid, last, target))
-    ids = sorted({k for r in older for k in json.loads(r[0])["sources"]})
-    summary = f"Active forecast {target}. Previous policies: {', '.join(ids) or 'none'}. Refresh status."
-    db.execute("update threads set summary=? where id=?", (summary, tid))
-    return summary
 
 
 @router.post("/runs/{run}/chat")

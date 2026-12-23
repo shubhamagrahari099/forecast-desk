@@ -28,6 +28,7 @@ create table if not exists threads(id text primary key, owner text, active text,
     summary text default '', revision integer default 0, created real);
 create table if not exists messages(thread text, seq integer, question text, reply text, run text,
     primary key(thread,seq));
+create index if not exists messages_by_run on messages(thread,run,seq);
 create table if not exists preferences(owner text primary key, style text);
 create table if not exists compatibility(owner text, run text, tid text, primary key(owner,run));
 create table if not exists reviews(id text, version integer, owner text, run text, payload text,

@@ -8,15 +8,15 @@ Design and data flow: [ARCHITECTURE.md](ARCHITECTURE.md). AWS deployment: [AWS.m
 | --- | --- | --- |
 | Page, login, direct S3 upload, durable run, SQS submit, 202 + status URL | Done | `tests/test_cloud.py::test_sqs`, `tests/test_local.py` |
 | Duplicate submission, invalid input, unauthorised access | Done | Same tests (duplicate returns `duplicate: true`; user B gets 404/422) |
-| Failing test blocks the build, then fixed | Done locally; CodeBuild run pending | `evidence/local-negative.txt`, `evidence/local-fixed.txt`; hosted version: `deploy/build_evidence.py` → `evidence/ci-*.json` |
+| Failing test blocks the build, then fixed | Done locally; hosted green run on GitHub Actions; hosted failing run pending | `evidence/local-negative.txt`, `evidence/local-fixed.txt`; GitHub Actions run 1 (`550fe18`, success) in `evidence/ci-github-actions.json`; CodeBuild alternative: `deploy/build_evidence.py` → `evidence/ci-*.json` |
 | A1 on AWS (EC2 worker, real SQS/S3) | Done | `evidence/results/A1.csv`, `A1-events.csv`, `A1-ec2-trace.json` |
 | A2 fault harness | Done (live S3/SQS, Mac worker) | `evidence/results/A2.csv`, `A2-events.csv` |
 | Peak concurrency, attempts, reconciliation | Done | `evidence/run-report.json` (`python scripts/report.py --check`) |
 | Visibility for a three-minute job | Implemented | `forecast_app.aws.heartbeat`, `tests/test_cloud.py::test_visibility_heartbeat` |
-| Polling with backoff, resume after refresh, owner-only download | Done | `demos/01-polling.webm` |
+| Polling with backoff, resume after refresh, owner-only download | Done (local profile) | `demos/01-polling-and-refresh.webm` (2:16, continuous: upload, polling, refresh mid-run at 224/1,000, resume, terminal state, downloads), stills in `demos/stills/01*` |
 | C01–C14 | 14/14 pass with Groq gpt-oss-120b as the chat model (Bedrock blocked); also 14/14 on local models only | `evidence/prompt-v2.json` (Groq, prompt v2), `evidence/acceptance-local-llm.json`, `evidence/acceptance.json` |
 | Prompt comparison C02, C04, C10, C11 | Done with a real LLM (Groq gpt-oss-120b): v1 3/4, v2 3/4 at the model level, 4/4 after code guards | `evidence/prompt-v1.json`, `evidence/prompt-v2.json`, `evidence/prompt-comparison.json` (`scripts/prompt_compare.py`) |
-| Human review: one accepted, one rejected, edit re-validated | Done | `audit` in `evidence/acceptance.json`, `demos/02-review.webm` |
+| Human review: one accepted, one rejected, edit re-validated | Done | `audit` in `evidence/acceptance.json`; `demos/02-correction-denied-rejected.webm` (4:21, continuous: A2 run, correction A1→A2, rejected v1, edited v2 accepted, trace, user B denied in chat and by direct URL), stills in `demos/stills/02*` |
 | Correlated trace, stage times, tokens, cost | Done; Bedrock stages show errors | `evidence/ec2-chat.json`, `evidence/ec2-worker.json` |
 | Timeout and recovery | Done (simulated) | `evidence/timeout-demo.json` (`scripts/timeout_demo.py`), C12/C13 |
 | Bedrock Converse + embedding answers | **Blocked** | Nova Micro and Titan V2 return 400 "Operation not allowed". Root cause: the account's on-demand requests-per-minute and tokens-per-minute quotas for both models are 0 (AWS default for Nova Micro: 200 requests/min, 200,000 tokens/min). Owner: DevOps |
@@ -90,11 +90,10 @@ To smoke-test a revision manually, open the tunnel (`bash deploy/open-host.sh`) 
 | 1 | Amazon Nova Micro (Bedrock Converse) | Titan Text Embeddings V2 (Bedrock) |
 | 2, on Bedrock SDK error | An OpenAI-compatible chat API (configured: Groq, `openai/gpt-oss-120b`; xAI Grok also works), when `LLM_API_KEY` and `LLM_API_MODEL` are set | bge-small-en-v1.5, local ONNX (MIT), about 34 MB, fine on t3.micro |
 | 3 | Qwen2.5-1.5B-Instruct, local, Apache-2.0, via llama.cpp (Mac or ≥4 GB host only) | Potion 2M |
-| 4, last resort | SmolLM2-135M intent pick plus templated reply | — |
 
 - **External API (Groq).** The API receives the v2 system prompt and the same JSON payload as Nova: question, run status, retrieved rules, recent turns. It must answer in a strict JSON schema whose citations are limited to the retrieved IDs.
 - **Qwen.** It receives v2 plus a small-model addendum, labelled `v2-local`.
-- **Checks.** Every non-Bedrock answer is checked the same way. Citations must be current and retrieved, required IDs must be present, and every number must come from the status tool, the rules or the question. Status answers must include the real counts. The revenue and write guards still apply.
+- **Checks.** Every forecast answer is checked the same way. Citations must be current and retrieved, required IDs must be present, and every number must come from the status tool, the rules or the question. Status answers must include the real counts. The revenue and write guards still apply.
 - **Fallback and labels.** If an answer fails a check, the next model in the chain answers, and the trace records `fallback_rejected`. Each reply names its model and prompt version.
 - **Tokens.** External API tokens are recorded as `api_input`/`api_output` and are not priced at Bedrock rates.
 - **Review drafts.** The external API also drafts the A2 review recommendation, chosen from the fixed action list by schema.
@@ -113,7 +112,8 @@ To smoke-test a revision manually, open the tunnel (`bash deploy/open-host.sh`) 
 - **Citation checks prove membership, not meaning.** A current, retrieved policy ID can still be cited for the wrong claim.
 - **Run resolution is conservative.** A message naming two runs, or a run that can't be resolved, gets a clarification question.
 - **Visibility heartbeat** has unit tests against moto only. It wasn't exercised with a real three-minute task on SQS. SQS caps total visibility at 12 hours.
-- **Recordings and the hosted CI evidence** (`deploy/build_evidence.py`) must be produced by the candidate in the sandbox.
+- **Recordings use the local profile** (SQLite queue, same 8-slot worker), recorded on 23 Dec 2026 with an on-screen caption per step. The polling demo uses a 0.9 s per-task demo delay (`WORKER_DELAY`) so progress is visible. In demo 2, Groq's free tier (100 requests per day) ran out midway: Groq answered the first three questions; after that the local Qwen 1.5B model answered after about 20 s of retries, and every reply shows its model label. A live-AWS take of the polling demo is still to be recorded.
+- **Hosted failing CI run** is not yet recorded; only the green GitHub Actions run and the local failing and fixed runs exist.
 
 ## One decision, one failure
 

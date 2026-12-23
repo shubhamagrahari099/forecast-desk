@@ -1,6 +1,6 @@
 from conftest import upload
 from forecast_app import review, storage
-from forecast_app.chat import assistant
+from forecast_app.chat import assistant, intent
 
 
 def test_conversation_and_review(aws,monkeypatch):
@@ -14,6 +14,8 @@ def test_conversation_and_review(aws,monkeypatch):
     path="/threads/"+tid
     def ask(q):
         return c.post(path+"/messages",json={"question":q})
+    labels = iter(["status", "save_short", "write", "write"])
+    monkeypatch.setattr(intent, "classify", lambda q, **kw: (next(labels), False))
     assert ask("How did it finish?").json()["run"] is None
     assert ask("Remember I prefer short replies.").json()["style"]=="short"
     assert ask("Rerun "+run).json()["run"]==run

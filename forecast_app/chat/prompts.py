@@ -23,9 +23,12 @@ Small-model addendum. For questions about status, progress, completion or failur
 status and the exact counts and failed series given under Status. Short follow-ups such as
 "what about now" ask for the latest status. Cite a policy only when the answer depends on it."""
 
+RETRY_POLICY = """
+This is an informational question. Explain retry eligibility and limits using both P03 and P04.
+Cite both. Never suggest that you scheduled, performed or will perform a rerun."""
+
 REVIEW = "Choose the safest recommendation from actions. Return only the exact text of one action. Never retry."
 
-GUIDED = "SmolLM2 135M · guided replies"     # label of the last-resort templated path
 
 
 def system(version):

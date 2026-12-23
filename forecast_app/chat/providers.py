@@ -3,7 +3,6 @@
     Bedrock (Nova Micro / Titan)           when config.use_bedrock()
       -> external OpenAI-compatible API    when config.api() is set (Groq, xAI, ...)
       -> on-host models (local_models.py)  Qwen chat if installed, bge-small embeddings
-      -> guided reply                      SmolLM2 intent pick + template
 
 Each provider returns plain data; validation lives in guards.py and assistant.py.
 """

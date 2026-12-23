@@ -5,5 +5,5 @@
     aws         S3 presign, SQS outbox/consumer          telemetry  request traces, CloudWatch export
     auth        sessions and ownership                   runs       run API routes
     threads     chat threads, memory, preference         review     versioned human review
-    chat/       prompts, guards, providers, retrieval, guided replies, assistant
+    chat/       prompts, guards, providers, retrieval, assistant
 """

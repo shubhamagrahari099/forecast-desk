@@ -7,7 +7,7 @@ set -eu
 cd "$(dirname "$0")"
 export FORECAST_PROFILE="${1:-local}"
 [ -f "config/$FORECAST_PROFILE.env" ] || { echo "No config/$FORECAST_PROFILE.env"; exit 1; }
-[ -d .models ] || echo "Note: no .models folder; run deploy/install_models.sh for local models (guided replies otherwise)."
+[ -d .models ] || echo "Note: no .models folder; run deploy/install_models.sh for local models."
 .venv/bin/python forecast.py &
 worker=$!
 trap 'kill "$worker" 2>/dev/null || true' EXIT

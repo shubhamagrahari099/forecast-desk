@@ -5,6 +5,7 @@
 :root{--ink:#18283c;--muted:#5a6b80;--line:#dde4ee;--bg:#f3f6fa;--card:#fff;--blue:#164fba;--blue-soft:#eaf0fb;
  --green:#157867;--green-soft:#e7f5f1;--amber:#a5620c;--amber-soft:#fdf3e2;--red:#a8401a;--red-soft:#fbeee8}
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 body{margin:4vh auto;padding:0 4%;max-width:960px;background:var(--bg);color:var(--ink);font:15.5px/1.6 system-ui,-apple-system,sans-serif}
 header,section{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:22px 24px;margin:14px 0;box-shadow:0 1px 2px #1a2b4010}
 header,.row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
@@ -67,6 +68,7 @@ article{overflow-wrap:anywhere;border-top:1px solid var(--line);padding:14px 0}
 <form class="row"><input type="file" required accept=".csv"><select id="mode" aria-label="Test mode"><option value="A1">A1 · Clean run</option><option value="A2">A2 · Simulate failures</option></select><button id="start">Start forecast</button></form>
 <div id="upload"></div></section>
 <section hidden id="panel"><div class="row"><h2 id="state"></h2><select id="runs" aria-label="Run history"></select></div>
+<div id="pollNotice" role="status"></div><button id="retryStatus" hidden>Retry status</button>
 <progress></progress><p id="counts"></p><p id="errors"></p>
 <div id="links" hidden><a id="results">Download results</a> <a id="events">Worker log</a></div></section>
 <section hidden id="chat">
@@ -89,9 +91,12 @@ article{overflow-wrap:anywhere;border-top:1px solid var(--line);padding:14px 0}
 const $=s=>document.querySelector(s)
 let timer,generation=0,config={}
 async function api(path,options){
- const r=await fetch(path,options), data=await r.json()
- if(!r.ok)throw Error(data.detail)
- return data
+ const r=await fetch(path,options)
+ if(!r.ok){
+   const data=await r.json().catch(()=>null)
+   throw Object.assign(Error(data?.detail||'Request failed ('+r.status+')'),{status:r.status})
+ }
+ return r.json()
 }
 function report(e){$('#msg').textContent=e.message;$('#msg').className='error'}
 async function login(user){
@@ -112,7 +117,6 @@ async function historyList(id){
  id=id||sessionStorage.getItem(userKey+'run')
  if(!d.runs.some(r=>r.id===id))id=null
  if(id)$('#runs').value=id
- if(config.chat&&!threadRun)openRunHint()
  if(d.runs.length)poll()
  }catch(e){report(e)}
 }
@@ -127,11 +131,22 @@ function poll(){
  clearTimeout(timer)
  const g=++generation,path='/runs/'+$('#runs').value
  $('#links').hidden=true
- let delay=400
+ const notice=$('#pollNotice'),retry=$('#retryStatus')
+ notice.textContent=''
+ retry.hidden=true
+ $('#state').textContent='Checking run status…'
+ $('#counts').replaceChildren()
+ $('#errors').textContent=''
+ $('progress').removeAttribute('value')
+ let delay=400,failures=0
+ retry.onclick=()=>{retry.hidden=true;failures=0;delay=400;update()}
  async function update(){
  try{
- const d=await api(path)
+ const d=await api(path,{signal:AbortSignal.timeout(10000)})
  if(g!==generation)return
+ if(failures)delay=400
+ failures=0
+ notice.textContent=''
  $('#state').replaceChildren(d.mode+' run ')
  element($('#state'),'span',d.status,'badge '+d.status)
  $('progress').max=d.total
@@ -147,13 +162,22 @@ function poll(){
  $('#links').hidden=false; refreshObs(); showReviews().catch(report)
  return
  }
- }catch(e){report(e);return}
+ }catch(e){
+   if(g!==generation)return
+   const transient=!e.status||e.status===408||e.status===429||e.status>=500
+   if(!transient||++failures>5){
+     notice.textContent=transient?'Unable to refresh run status.':e.message
+     retry.hidden=false
+     return
+   }
+   notice.textContent='Status temporarily unavailable. Retrying ('+failures+'/5)…'
+ }
  timer=setTimeout(update,delay);delay=Math.min(3000,delay*1.5)
  }
  update()
  refreshObs()
 }
-$('#runs').onchange=()=>{poll();if(!threadRun)openRunHint()}
+$('#runs').onchange=poll
 $('form').onsubmit=async e=>{
  e.preventDefault()
  $('#start').disabled=true
@@ -177,7 +201,7 @@ $('form').onsubmit=async e=>{
  }catch(e){$('#upload').textContent=e.message}
  finally{$('#start').disabled=false}
 }
-let userKey='',chatEpoch=0,threadRun=null
+let userKey='',chatEpoch=0
 function post(path,data={}){
  return api(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
 }
@@ -194,13 +218,11 @@ async function viewThread(){
  $('#answer').textContent=''
  $('#transcript').replaceChildren()
  $('#purge').disabled=!id
- threadRun=null
- openRunHint()
+ $('#context').textContent='Name a run, for example “How did A1 finish?”'
  sessionStorage.setItem(userKey+'thread',id)
  if(!id)return
  const d=await api('/threads/'+id)
  if(epoch!==chatEpoch)return
- threadRun=d.active
  if(d.active)$('#context').textContent='Following '+d.active+' · Mention another run to switch.'
  for(const m of d.messages){
    const box=element($('#transcript'),'article','')
@@ -210,12 +232,6 @@ async function viewThread(){
    if(m.reply.chat_model)element(box,'div',m.reply.chat_model+' · '+m.reply.embedding_model,'meta')
  }
  $('#transcript').scrollTop=$('#transcript').scrollHeight
-}
-// A chat that has not settled on a run asks about the run open in the dashboard.
-function openRunHint(){
- const open=$('#runs').selectedOptions[0]
- $('#context').textContent=open?'Asking about '+open.text+' · Mention another run to switch.'
-   :'Name a run, for example “How did A1 finish?”'
 }
 // One-click questions from the assignment's chat tests.
 for(const q of ['How did it finish?','What forecast method did it use?','What failed?','Can those failures be retried?']){
@@ -245,7 +261,7 @@ $('#ask').onsubmit=async e=>{
    const pending=element($('#transcript'),'article','')
    element(pending,'b',q);element(pending,'p','Checking the run and policies…','typing')
    $('#transcript').scrollTop=$('#transcript').scrollHeight
-   const r=await post('/threads/'+id+'/messages',{question:q,run:threadRun?undefined:$('#runs').value||undefined})
+   const r=await post('/threads/'+id+'/messages',{question:q})
    if(id!==$('#thread').value)return
    $('#question').value=''
    const selector=$('#runs')

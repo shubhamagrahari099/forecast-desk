@@ -11,7 +11,7 @@ from conftest import upload
 from forecast_app import aws as cloud
 from forecast_app import config, pipeline, runs, storage
 from forecast_app import telemetry as obs
-from forecast_app.chat import assistant, prompts, providers
+from forecast_app.chat import assistant, intent, prompts, providers
 
 
 @pytest.mark.parametrize("mode",["A1","A2"])
@@ -36,6 +36,7 @@ def test_sqs(aws,tmp_path,mode):
 
 
 def test_chat(aws,monkeypatch):
+    monkeypatch.setattr(intent, "classify", lambda q, **kw: ("method", False))
     path=aws.post("/runs?upload="+upload(aws)).json()["status_url"]+"/chat"
     class Fake:
         citation="P01"
@@ -56,6 +57,7 @@ def test_chat(aws,monkeypatch):
 
 @pytest.mark.parametrize("chat_down,embed_down",[(True,True),(False,True),(True,False),(False,False)])
 def test_independent_fallbacks(aws,monkeypatch,chat_down,embed_down):
+    monkeypatch.setattr(intent, "classify", lambda q, **kw: ("method", False))
     from botocore.exceptions import ClientError
     path=aws.post("/runs?upload="+upload(aws)).json()["status_url"]+"/chat"
     monkeypatch.setenv("LOCAL_FALLBACK","1")
@@ -76,20 +78,23 @@ def test_independent_fallbacks(aws,monkeypatch,chat_down,embed_down):
         calls.extend(kw)
         if "texts" in kw:
             return dict(value=[[0,1] for _ in kw["texts"]],model="Potion 2M")
-        return dict(value="method",model="SmolLM2-135M-Instruct")
+        raise AssertionError(kw)
     monkeypatch.setattr(providers,"local_llm",lambda:False)
     monkeypatch.setattr(providers,"bedrock",lambda:Fake())
     monkeypatch.setattr(providers,"local",offline)
-    result=aws.post(path,json={"question":"What forecast method was used?"}).json()
+    response=aws.post(path,json={"question":"What forecast method was used?"})
+    if chat_down:
+        assert response.status_code==503
+        return
+    result=response.json()
     assert (result["chat_model"]=="Bedrock")== (not chat_down)
     assert (result["embedding_model"]=="Bedrock")== (not embed_down)
     assert ("texts" in calls)==embed_down
-    # Keyword intents ("method") skip the SmolLM2 classifier; the reply is templated.
-    assert (result["chat_model"]==prompts.GUIDED)==chat_down
     assert list(result["sources"])==["P01"]
 
 
 def test_trace_timeout_recovery_and_cost(aws,monkeypatch):
+    monkeypatch.setattr(intent, "classify", lambda q, **kw: ("other", False))
     path=aws.post("/runs?upload="+upload(aws)).json()["status_url"]
     monkeypatch.setenv("AWS_DEFAULT_REGION","ap-southeast-2")
     monkeypatch.setenv("CHAT_MODEL",obs.models["input"])
@@ -167,10 +172,11 @@ def test_visibility_heartbeat(aws,monkeypatch):
 
 @pytest.mark.parametrize("reply,expected",[
     (dict(answer="It averages the latest seven days (P01).",citations=["P01"]),"Qwen2.5-1.5B-Instruct (local)"),
-    (dict(answer="Use a 14-day window.",citations=["P09"]),prompts.GUIDED),   # retired, never retrieved
-    (dict(answer="It uses an average.",citations=[]),prompts.GUIDED),         # required P01 missing
+    (dict(answer="Use a 14-day window.",citations=["P09"]),None),   # retired, never retrieved
+    (dict(answer="It uses an average.",citations=[]),None),         # required P01 missing
 ])
 def test_open_source_model_is_validated(aws,monkeypatch,reply,expected):
+    monkeypatch.setattr(intent, "classify", lambda q, **kw: ("method", False))
     from botocore.exceptions import ClientError
     path=aws.post("/runs?upload="+upload(aws)).json()["status_url"]+"/chat"
     monkeypatch.setenv("LOCAL_FALLBACK","1")
@@ -186,17 +192,21 @@ def test_open_source_model_is_validated(aws,monkeypatch,reply,expected):
         if "generate" in kw:
             seen.append(kw)
             return dict(value=reply,model="Qwen2.5-1.5B-Instruct (local)")
-        return dict(value="method",model="SmolLM2-135M-Instruct")
+        raise AssertionError(kw)
     monkeypatch.setattr(providers,"bedrock",lambda:Down())
     monkeypatch.setattr(providers,"local_llm",lambda:True)
     monkeypatch.setattr(providers,"local",offline)
-    result=aws.post(path,json={"question":"How is the forecast calculated?"}).json()
+    response=aws.post(path,json={"question":"How is the forecast calculated?"})
+    result=response.json()
     assert seen and seen[0]["system"]==prompts.SYSTEM_V2+prompts.LOCAL_HINTS and "P01" in seen[0]["citations"]
     assert "Policies you may cite:" in seen[0]["generate"]
     assert "P09" not in seen[0]["citations"]
+    if expected is None:
+        assert response.status_code==503
+        return
     assert result["chat_model"]==expected and result["embedding_model"]=="bge-small-en-v1.5 (local)"
     assert list(result["sources"])==["P01"]
-    assert result["prompt"]==("v2-local" if expected!=prompts.GUIDED else "v2")
+    assert result["prompt"]=="v2-local"
 
 
 GROK="https://api.x.ai/v1/chat/completions"
@@ -223,9 +233,7 @@ def offline_models(monkeypatch,qwen=None):
             return dict(value=qwen,model="Qwen2.5-1.5B-Instruct (local)")
         if "choose" in kw:
             return dict(value=kw["actions"][1],model="Qwen2.5-1.5B-Instruct (local)")
-        if kw.get("actions"):
-            return dict(value=kw["actions"][1],model="SmolLM2-135M-Instruct")
-        return dict(value="method",model="SmolLM2-135M-Instruct")
+        raise AssertionError(kw)
     monkeypatch.setattr(providers,"local",offline)
     monkeypatch.setattr(providers,"local_llm",lambda:qwen is not None)
 
@@ -237,25 +245,29 @@ def grok(rsps,reply,status=200):
 
 @pytest.mark.parametrize("reply,status,qwen,expected",[
     (dict(answer="It is the mean of the latest seven days.",citations=["P01"]),200,None,"grok-test (xAI API)"),
-    # With an API configured, local Qwen is not used: an API failure falls to the guided reply.
-    (None,500,dict(answer="Mean of seven days.",citations=["P01"]),prompts.GUIDED),
-    (dict(answer="Use a 14-day window.",citations=["P09"]),200,None,prompts.GUIDED),
+    (None,500,dict(answer="Mean of seven days.",citations=["P01"]),"Qwen2.5-1.5B-Instruct (local)"),
+    (dict(answer="Use a 14-day window.",citations=["P09"]),200,None,None),
 ])
 def test_grok_api_fallback_is_validated(aws,monkeypatch,reply,status,qwen,expected):
+    monkeypatch.setattr(intent, "classify", lambda q, **kw: ("method", False))
     import responses
     path=aws.post("/runs?upload="+upload(aws)).json()["status_url"]+"/chat"
     bedrock_down(monkeypatch)
     offline_models(monkeypatch,qwen)
     with responses.RequestsMock() as rsps:
         grok(rsps,reply,status)
-        result=aws.post(path,json={"question":"How is the forecast calculated?"}).json()
+        response=aws.post(path,json={"question":"How is the forecast calculated?"})
+        result=response.json()
         sent=json.loads(rsps.calls[0].request.body)
         assert rsps.calls[0].request.headers["Authorization"]=="Bearer xai-secret-test-key"
     assert sent["model"]=="grok-test" and sent["messages"][0]["content"]==prompts.SYSTEM_V2
     schema=sent["response_format"]["json_schema"]["schema"]
     assert "P09" not in json.dumps(schema) and "P01" in json.dumps(schema)
+    if expected is None:
+        assert response.status_code==503
+        return
     assert result["chat_model"]==expected and list(result["sources"])==["P01"]
-    assert result["prompt"]=={"grok-test (xAI API)":"v2",prompts.GUIDED:"v2"}.get(expected,"v2-local")
+    assert result["prompt"]==("v2" if expected=="grok-test (xAI API)" else "v2-local")
     traces=json.dumps(aws.get(path.rsplit("/",1)[0]+"/observability").json())
     assert "xai-secret-test-key" not in traces
 
@@ -275,10 +287,12 @@ def test_grok_review_draft(aws,monkeypatch):
     with responses.RequestsMock() as rsps:
         import requests
         rsps.add("POST",GROK,body=requests.exceptions.ConnectionError("down"))
-        assert assistant.recommend(evidence,review.ACTIONS)==(review.ACTIONS[1],"SmolLM2-135M-Instruct")
+        with pytest.raises(ValueError,match="No review model"):
+            assistant.recommend(evidence,review.ACTIONS)
 
 
 def test_groq_strict_rejection_retries_in_json_mode(aws,monkeypatch):
+    monkeypatch.setattr(intent, "classify", lambda q, **kw: ("method", False))
     import responses
     path=aws.post("/runs?upload="+upload(aws)).json()["status_url"]+"/chat"
     bedrock_down(monkeypatch)
@@ -291,7 +305,8 @@ def test_groq_strict_rejection_retries_in_json_mode(aws,monkeypatch):
     with responses.RequestsMock() as rsps:
         rsps.add("POST",url,json={"error":{"message":"invalid JSON schema for response_format"}},status=400)
         rsps.add("POST",url,json={"choices":[{"message":{"content":fenced}}],"usage":{"prompt_tokens":9,"completion_tokens":5}})
-        result=aws.post(path,json={"question":"How is the forecast calculated?"}).json()
+        response=aws.post(path,json={"question":"How is the forecast calculated?"})
+        result=response.json()
         first,second=(json.loads(c.request.body) for c in rsps.calls)
     assert first["response_format"]["type"]=="json_schema" and second["response_format"]=={"type":"json_object"}
     assert "JSON schema" in second["messages"][0]["content"] and first["reasoning_effort"]=="low"
@@ -315,6 +330,7 @@ def test_api_rate_limit_is_retried(aws,monkeypatch):
 
 def test_refused_bedrock_is_skipped_until_retry(aws,monkeypatch):
     """Zero quota: one refused call, then the API answers directly until BEDROCK_RETRY_SECONDS pass."""
+    monkeypatch.setattr(intent, "classify", lambda q, **kw: ("method", False))
     import responses
     path=aws.post("/runs?upload="+upload(aws)).json()["status_url"]+"/chat"
     bedrock_down(monkeypatch)
@@ -345,6 +361,7 @@ def test_run_ids_are_not_counted_as_numbers():
 
 
 def test_run_reply_answers_the_pending_question(aws,monkeypatch):
+    monkeypatch.setattr(intent, "classify", lambda q, **kw: ("method", False))
     run=aws.post("/runs?mode=A1&upload="+upload(aws)).json()["id"]
     seen=[]
     def ask(target,question,info,context):
@@ -359,3 +376,13 @@ def test_run_reply_answers_the_pending_question(aws,monkeypatch):
     assert seen==["How is the prediction made? (A1)"]
     send("A1")                      # a second bare reference is a plain status question
     assert seen[-1]=="A1"
+
+
+def test_generated_forecast_count_is_status():
+    from forecast_app.chat import guards
+    question = "How many forecasts were successfully generated?"
+    info = {"success": 999, "total": 1000}
+    assert guards.required_policies("status") == []
+    assert guards.numbers_ok("999 successful", info, {}, question, "status")
+    assert not guards.numbers_ok("1000 successful", info, {}, question, "status")
+    assert guards.required_policies("method") == ["P01"]

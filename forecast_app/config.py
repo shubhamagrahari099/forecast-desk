@@ -145,8 +145,8 @@ def bedrock_retry_seconds():
 
 
 def local_chat():
-    """Use the on-host chat model (Qwen). Default: only when no external API is configured."""
-    return flag("LOCAL_CHAT", api() is None)
+    """Use the on-host chat model (Qwen)."""
+    return flag("LOCAL_CHAT", True)
 
 
 def chat_model():

@@ -1,15 +1,14 @@
 """Read-only assistant: answer one question about one run, or draft a review recommendation.
 
 Status comes from the authorised status tool, never from model memory. Every answer, whichever
-provider wrote it, passes guards.final_checks; non-Bedrock answers are also checked for grounded
-citations and numbers before they are accepted (otherwise the next provider answers).
+provider wrote it, must pass citation and number checks.
 """
 import json
 import logging
 
 from .. import config
 from .. import telemetry as obs
-from . import guards, guided, prompts, providers, retrieval
+from . import guards, prompts, providers, retrieval
 
 
 # User asks a question
@@ -27,26 +26,39 @@ from . import guards, guided, prompts, providers, retrieval
 # Return the response
 
 
+def retry_policy():
+    """Explain general rules without implying that any particular run is eligible."""
+    rules = dict(retrieval.current_rules())
+    ids = guards.required_policies("retry")
+    if not all(rules.get(key) for key in ids):
+        raise ValueError("Retry policies unavailable")
+    return {"answer": " ".join(rules[key] for key in ids),
+            "sources": {key: rules[key] for key in ids}}
+
+
 def ask(run, question, info, context):
-    if guards.is_write_request(question):
-        return {"answer": guards.READ_ONLY_REPLY, "sources": {}}
+    kind = context["intent"]
     with obs.stage("retrieval") as span:
         rules, embed_provider = retrieval.retrieve(question)
         span.update(provider=embed_provider)
-    required = guards.required_policies(question)
+    required = guards.required_policies(kind)
     rules.sort(key=lambda r: r[0] not in required)          # required policies always in the top 3
     retrieved = {k: v for k, v, _ in rules[:3]}
     span["ids"] = list(retrieved)
     payload = dict(question=question, run=run, status=info, rules=retrieved, **context)
     version = config.chat_prompt()
     system = prompts.system(version)
+    if kind == "retry":
+        system += prompts.RETRY_POLICY
     used = {"prompt": None}
 
     def nova():
         return json.loads(providers.converse(system, json.dumps(payload), 350)), retrieved
 
     def accept(value, source):
-        reason = guards.rejection(value, info, retrieved, question, required)
+        if not isinstance(value, dict):
+            return False
+        reason = guards.rejection(value, info, retrieved, question, required, kind)
         if reason is None:
             return True
         obs.bind(fallback_rejected=f"{source}:{reason}")
@@ -66,31 +78,29 @@ def ask(run, question, info, context):
         if config.local_chat() and providers.local_llm():
             try:
                 result = providers.local(generate=as_text(run, question, info, retrieved, context),
-                                         system=prompts.SYSTEM_V2 + prompts.LOCAL_HINTS, citations=list(retrieved))
+                                         system=prompts.SYSTEM_V2 + prompts.LOCAL_HINTS +
+                                         (prompts.RETRY_POLICY if kind == "retry" else ""),
+                                         citations=list(retrieved))
                 if accept(result["value"], "Local model"):
                     used["prompt"] = prompts.LOCAL_PROMPT
                     return (result["value"], retrieved), result["model"]
             except ValueError:
-                logging.warning("Local model unavailable, using guided reply")
-        return guided.reply(question, info, rules), prompts.GUIDED
+                logging.warning("Local model unavailable")
+        raise ValueError("No verified chat response")
 
     with obs.stage("llm") as span:
         (out, sources), chat_provider = providers.primary_or_local(nova, fallback, config.chat_model())
         span.update(provider=chat_provider, ids=list(sources))
     if chat_provider == "Bedrock":
+        if not accept(out, "Bedrock"):
+            raise ValueError("Unverified Bedrock response")
         used["prompt"] = version
-    model_answer = out.get("answer")
-    answer, ids = guards.final_checks(model_answer, out.get("citations"), sources, question, required)
-    if context.get("short") and chat_provider == prompts.GUIDED and not required and "successful" in answer:
-        answer = f"{info['success']} successful, {info['failed']} failed." + "".join(
-            " " + e["sid"] for e in info["errors"][:3])
+    answer, ids = out["answer"], out["citations"]
     obs.bind(citations=ids)
     reply = {"answer": answer, "sources": {i: sources[i] for i in ids},
              "chat_model": chat_provider, "embedding_model": embed_provider}
     if used["prompt"]:
         reply["prompt"] = used["prompt"]
-    if answer != model_answer:
-        reply["model_answer"] = model_answer        # a code guard replaced the model's wording
     return reply
 
 
@@ -124,13 +134,9 @@ def recommend(evidence, actions):
             except (ValueError, KeyError, TypeError) as exc:
                 logging.warning("%s, trying local model", exc)
         if config.local_chat() and providers.local_llm():
-            try:
-                result = providers.local(choose=dict(evidence), system=prompts.REVIEW, actions=list(actions))
-                return result["value"], result["model"]
-            except ValueError:
-                logging.warning("Local model unavailable, using SmolLM2 classifier")
-        result = providers.local(question=json.dumps(evidence["failures"]), actions=actions)
-        return result["value"], result["model"]
+            result = providers.local(choose=dict(evidence), system=prompts.REVIEW, actions=list(actions))
+            return result["value"], result["model"]
+        raise ValueError("No review model available")
 
     with obs.stage("llm", ids=list(evidence["policies"])):
         choice, provider = providers.primary_or_local(nova, fallback, config.chat_model())
