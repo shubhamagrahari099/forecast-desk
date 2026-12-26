@@ -48,10 +48,10 @@ def recent(db, tid, run):
     return history[::-1]
 
 
-def compact(db, tid, run):
+def compact(db, tid, run, *, recent=RECENT):
     """Summarize topics in order of last mention, excluding exactly the recent turns of this run."""
     topics, policies, series = {}, {}, {}
-    for _, reply in turns(db, tid, run, OLDER, RECENT):
+    for _, reply in turns(db, tid, run, OLDER, recent):
         kind = reply.get("topic")
         if kind in TOPICS:
             topics[kind] = TOPICS[kind]

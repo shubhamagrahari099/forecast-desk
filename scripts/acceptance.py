@@ -16,7 +16,8 @@ from forecast_app import config, storage  # noqa: E402
 def exercise(phase):
     config.bootstrap()                      # .env may configure the external API (never printed)
     from fastapi.testclient import TestClient
-    from forecast_app import runs as runs_api, threads
+    from forecast_app import runs as runs_api
+    from forecast_app.chat import memory
     from forecast_app.api import app
     storage.setup()
     c=TestClient(app)
@@ -81,7 +82,9 @@ def exercise(phase):
         check(case,r,checks)
     if phase==1:
         with storage.connect() as db:
-            threads.compact(db,ids["one"],a2,3)
+            # C04 forces compaction before restarting, even with fewer than three turns.
+            summary = memory.compact(db, ids["one"], a2, recent=0)
+            db.execute("update threads set summary=? where id=?", (summary, ids["one"]))
     if phase==2:
         with storage.connect() as db:
             db.execute("update tasks set status='failed',error='Temporary upstream error' where run=? and sid='S0005'",(a2,))
