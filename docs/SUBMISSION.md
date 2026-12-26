@@ -8,7 +8,7 @@ Design and data flow: [ARCHITECTURE.md](ARCHITECTURE.md). AWS deployment: [AWS.m
 | --- | --- | --- |
 | Page, login, direct S3 upload, durable run, SQS submit, 202 + status URL | Done | `tests/test_cloud.py::test_sqs`, `tests/test_local.py` |
 | Duplicate submission, invalid input, unauthorised access | Done | Same tests (duplicate returns `duplicate: true`; user B gets 404/422) |
-| Failing test blocks the build, then fixed | Done locally; hosted green run on GitHub Actions; hosted failing run pending | `evidence/local-negative.txt`, `evidence/local-fixed.txt`; GitHub Actions run 1 (`550fe18`, success) in `evidence/ci-github-actions.json`; CodeBuild alternative: `deploy/build_evidence.py` → `evidence/ci-*.json` |
+| Failing test blocks the build, then fixed | Done locally; hosted green run on GitHub Actions; hosted failing run pending | `evidence/local-negative.txt`, `evidence/local-fixed.txt`; [GitHub Actions run 2](https://github.com/shubhamagrahari099/forecast-desk/actions/runs/51283658080) for [`efb9f10`](https://github.com/shubhamagrahari099/forecast-desk/commit/efb9f10666f4d296f386bbf358c7273096a5bf70) passed [tests and packaging](https://github.com/shubhamagrahari099/forecast-desk/actions/runs/51283658080/job/158417176680). This hosted run predates the local reversed-count fix. Both runs are recorded in `evidence/ci-github-actions.json`; CodeBuild alternative: `deploy/build_evidence.py` → `evidence/ci-*.json` |
 | A1 on AWS (EC2 worker, real SQS/S3) | Done | `evidence/results/A1.csv`, `A1-events.csv`, `A1-ec2-trace.json` |
 | A2 fault harness | Done (live S3/SQS, Mac worker) | `evidence/results/A2.csv`, `A2-events.csv` |
 | Peak concurrency, attempts, reconciliation | Done | `evidence/run-report.json` (`python scripts/report.py --check`) |
